@@ -1,0 +1,141 @@
+"""Record what the Python program answers, as test cases for the Rust crates.
+
+Run it with PYTHONPATH=src. With --check it writes nothing, names each file that
+no longer matches, and exits with 1.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+from itertools import product
+from pathlib import Path
+
+from sidepulse.battery import BatterySnapshot, program_for_battery
+from sidepulse.led_status import program_for_agent_mode
+from sidepulse.models import AgentMode
+from sidepulse.origin import (
+    ProcessInfo,
+    explicit_origin_from_env,
+    origin_from_environment,
+    origin_from_processes,
+)
+
+CRATES = Path(__file__).resolve().parents[1] / "crates"
+ORIGINS = CRATES / "sidepulse-core/resources/parity/python-origins.json"
+LED_PROGRAMS = CRATES / "sidepulse-device/resources/parity/python-led-programs.json"
+BATTERY_PROGRAMS = CRATES / "sidepulse-device/resources/parity/python-battery-programs.json"
+ANIMATIONS = Path(__file__).resolve().parents[1] / "src/sidepulse/resources/animations"
+LED_COUNTS = (2, 8)
+CUSTOM_PROGRAMS = (
+    "off\\n#FF00FF",
+    "brightness 100\n#FF00FF 200ms ease\nrepeat",
+    "BRIGHTNESS 3\n#010203",
+)
+
+
+def origin_cases() -> list[dict]:
+    cases = json.loads(ORIGINS.read_text())
+    for case in cases:
+        provider = case["provider"]
+        if "env" in case:
+            origin = explicit_origin_from_env(provider, case["env"])
+            origin = origin or origin_from_environment(provider, case["env"])
+        else:
+            processes = [ProcessInfo(**process) for process in case["processes"]]
+            origin = origin_from_processes(provider, processes)
+        case["expected"] = asdict(origin) if origin else None
+    return cases
+
+
+def animation_ids() -> list[str]:
+    names = {path.stem for path in ANIMATIONS.glob("*.LED")}
+    return sorted({name.removesuffix("-2").removesuffix("-8") for name in names})
+
+
+def led_program_cases() -> list[dict]:
+    styles = [(mode, "default", "") for mode in AgentMode]
+    styles += [(AgentMode.WORKING, animation, "") for animation in animation_ids()]
+    styles += [(AgentMode.WORKING, "custom", program) for program in CUSTOM_PROGRAMS]
+    return [
+        {
+            "mode": mode.value,
+            "style": style,
+            "custom": custom,
+            "led_count": led_count,
+            "brightness": brightness,
+            "program": program_for_agent_mode(
+                mode,
+                led_count=led_count,
+                brightness=brightness,
+                animation_style=style,
+                custom_program=custom,
+            ),
+        }
+        for (mode, style, custom), led_count, brightness in product(
+            styles, LED_COUNTS, (0, 16, 127, 255)
+        )
+    ]
+
+
+def battery_program_cases() -> list[dict]:
+    states = (
+        {"is_plugged": False, "is_charging": False, "is_charged": False, "adapter_watts": 0},
+        {"is_plugged": True, "is_charging": True, "is_charged": False, "adapter_watts": 30},
+        {"is_plugged": True, "is_charging": True, "is_charged": False, "adapter_watts": 140},
+        {"is_plugged": True, "is_charging": False, "is_charged": True, "adapter_watts": 96},
+    )
+    return [
+        {
+            **state,
+            "percent": percent,
+            "led_count": led_count,
+            "brightness": brightness,
+            "program": program_for_battery(
+                BatterySnapshot(percent=percent, **state),
+                led_count=led_count,
+                brightness=brightness,
+            ),
+        }
+        for percent, state, led_count, brightness in product(
+            range(0, 101, 3), states, LED_COUNTS, (16, 255)
+        )
+    ]
+
+
+RECORDS = {
+    ORIGINS: origin_cases,
+    LED_PROGRAMS: led_program_cases,
+    BATTERY_PROGRAMS: battery_program_cases,
+}
+
+
+def document(cases: list[dict]) -> str:
+    rows = ",\n".join(json.dumps(case, ensure_ascii=False) for case in cases)
+    return f"[\n{rows}\n]\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    check = parser.parse_args().check
+    changed = 0
+    for path, record in RECORDS.items():
+        cases = record()
+        if check:
+            recorded = json.loads(path.read_text()) if path.exists() else []
+            differing = sum(case not in recorded for case in cases)
+            if differing or len(cases) != len(recorded):
+                changed += 1
+                print(f"{path.relative_to(CRATES)}: {differing} of {len(cases)} cases differ")
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(document(cases), encoding="utf-8")
+        print(f"{path.relative_to(CRATES)}: {len(cases)} cases")
+    return 1 if changed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
