@@ -18,7 +18,7 @@ import sqlite3
 
 DECISION = re.compile(
     r'op=ExecApproval \{ id: "([^"\n]+)", turn_id: Some\("([^"\n]+)"\), '
-    r'decision: (approved|approved_for_session|denied|abort) \}'
+    r'decision: (approved|approved_for_session|approved_with_amendment|denied|abort) \}'
 )
 
 

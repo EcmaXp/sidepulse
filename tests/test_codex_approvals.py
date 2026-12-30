@@ -41,6 +41,7 @@ def decision(db, call='call', turn='turn', session='session', value='approved', 
 
 @pytest.mark.parametrize('value,mode', [('approved', 'tool_running'),
                                      ('approved_for_session', 'tool_running'),
+                                     ('approved_with_amendment', 'tool_running'),
                                      ('denied', 'working'), ('abort', 'working')])
 def test_resolved_permission_changes_before_tool_finishes_and_forwards(runtime, value, mode):
     state, db = runtime
@@ -94,7 +95,9 @@ def test_decision_of_a_finished_call_never_clears_the_next_wait_for_the_same_com
 
 
 @pytest.mark.parametrize('fields', [{'call': 'other'}, {'turn': 'other'}, {'session': 'other'},
-                                  {'seconds': 99}, {'value': 'unknown'}])
+                                  {'seconds': 99}, {'value': 'unknown'},
+                                  {'value': 'approved_with_amendment_of_tomorrow'},
+                                  {'value': 'approved_with_amendment { proposed_execpolicy_amendment: ["ls"] }'}])
 def test_unrelated_old_or_unknown_decisions_leave_wait(runtime, fields):
     state, db = runtime
     emit(state, 'PreToolUse', 'call')
