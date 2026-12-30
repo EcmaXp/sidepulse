@@ -9,7 +9,7 @@ use sidepulse_core::PendingApproval;
 
 static DECISION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"op=ExecApproval \{ id: "([^"\n]+)", turn_id: Some\("([^"\n]+)"\), decision: (approved|approved_for_session|denied|abort) \}"#,
+        r#"op=ExecApproval \{ id: "([^"\n]+)", turn_id: Some\("([^"\n]+)"\), decision: (approved|approved_for_session|approved_with_amendment|denied|abort) \}"#,
     )
     .expect("a fixed pattern")
 });

@@ -103,12 +103,31 @@ fn mode_after(home: &Path) -> String {
 
 #[test]
 fn a_logged_decision_ends_the_wait() {
-    let body = approval("call-1", "turn-1", "approved_for_session");
-    let home = log(&[(1_800_000_000, 500_000_000, "thread", &body)]);
-    assert_eq!(mode_after(home.path()), "tool_running");
-    let body = approval("call-1", "turn-1", "denied");
-    let home = log(&[(1_800_000_001, 0, "thread", &body)]);
-    assert_eq!(mode_after(home.path()), "working");
+    for (decision, mode) in [
+        ("approved", "tool_running"),
+        ("approved_for_session", "tool_running"),
+        ("approved_with_amendment", "tool_running"),
+        ("denied", "working"),
+        ("abort", "working"),
+    ] {
+        let body = approval("call-1", "turn-1", decision);
+        let home = log(&[(1_800_000_000, 500_000_000, "thread", &body)]);
+        assert_eq!(mode_after(home.path()), mode, "{decision}");
+    }
+}
+
+#[test]
+fn a_decision_in_unknown_words_keeps_the_wait() {
+    for decision in [
+        "approved_with_amendment_of_tomorrow",
+        r#"approved_with_amendment { proposed_execpolicy_amendment: ["ls"] }"#,
+        "Approved",
+        "",
+    ] {
+        let body = approval("call-1", "turn-1", decision);
+        let home = log(&[(1_800_000_001, 0, "thread", &body)]);
+        assert_eq!(mode_after(home.path()), "waiting_for_input", "{decision}");
+    }
 }
 
 #[test]
