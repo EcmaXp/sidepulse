@@ -3,6 +3,7 @@ pub mod clock;
 pub mod codex_log;
 pub mod devices;
 pub mod endpoint;
+pub mod files;
 pub mod history;
 pub mod outputs;
 pub mod runtime;

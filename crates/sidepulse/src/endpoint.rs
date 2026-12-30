@@ -24,7 +24,7 @@ pub fn socket_in(state_dir: &Path) -> PathBuf {
     fallback_dir().join(format!("{digest}.sock"))
 }
 
-fn resolved(path: &Path) -> PathBuf {
+pub fn resolved(path: &Path) -> PathBuf {
     let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     absolute
         .ancestors()

@@ -10,7 +10,7 @@ sidepulse-core = { path = "../sidepulse-core" }
 sidepulse-device = { path = "../sidepulse-device" }
 clap = { version = "4.6", features = ["derive"] }
 ctrlc = { version = "3.5", features = ["termination"] }
-nix = { version = "0.31", features = ["poll", "user"] }
+nix = { version = "0.31", features = ["fs", "poll", "user"] }
 rusqlite = { version = "0.44", default-features = false }
 sha2 = "0.11"
 chrono.workspace = true
