@@ -1826,6 +1826,8 @@ def _assistant_message_asks_question(message: object) -> bool:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines:
         return False
+    if _is_korean_question(lines[-1]):
+        return True
 
     for line in reversed(lines[-8:]):
         if _assistant_status_line(line):
@@ -1834,6 +1836,20 @@ def _assistant_message_asks_question(message: object) -> bool:
             return True
 
     return False
+
+
+KOREAN_CLOSING = re.compile(
+    r"(?:더 필요한|다른 도움이|추가로 궁금한|더 도와드릴)[^.!?？]{0,40}(?:있|필요하)[^.!?？]{0,40}[?？]\W{0,9}$"
+)
+KOREAN_REQUEST = re.compile(r"(?<![았었했였됐왔갔났졌]을)까요[?？][*_)]*(?:\s|$)")
+
+
+def _is_korean_question(line: str) -> bool:
+    line = KOREAN_CLOSING.sub("", line)
+    if line.rstrip(" *_~)]\"'").endswith(("?", "？")):
+        return re.search("[가-힣]", line) is not None
+    request = KOREAN_REQUEST.search(line)
+    return request is not None and "왜 " not in line[: request.start()]
 
 
 def _assistant_status_line(line: str) -> bool:
