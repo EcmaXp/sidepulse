@@ -17,7 +17,7 @@ use crate::log::say;
 use crate::mac::{self, RealMac};
 use crate::outputs::{LedWriter, Outputs, SettingsStore};
 use crate::rehearsal::{self, SilentLeds};
-use crate::runtime::{Mac, Runtime};
+use crate::runtime::{Mac, Runtime, StartGrace};
 use crate::server::{ProgramServer, refusal};
 use crate::settings::{DeviceSetting, Settings};
 use crate::user_files::UserFiles;
@@ -260,7 +260,7 @@ pub fn own_socket_and_act(
     let (service, signals) = Service::new(publisher, Arc::clone(&outputs));
     stop_at_a_signal(&service)?;
     let mut server = Some(ProgramServer::start(socket, Arc::clone(&service))?);
-    let mut runtime = Runtime::new(outputs, make_mac()?);
+    let mut runtime = Runtime::new(outputs, make_mac()?, StartGrace::FiveMinutes);
     let ended = service.act(&mut runtime, &signals, codex_home, || {
         restarted(&mut server, socket, &service)
     });

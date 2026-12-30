@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sidepulse::awake::{AwakeAssertion, ChangeError, Marker, SleepSetting};
 use sidepulse::outputs::{Device, LedWriter, Now, Outputs, SettingsStore};
 use sidepulse::runtime::{
-    DeviceFinder, Journal, Mac, Runtime, Sensors, SleepReading, Temperatures,
+    DeviceFinder, Journal, Mac, Runtime, Sensors, SleepReading, StartGrace, Temperatures,
 };
 use sidepulse::settings::{DeviceSetting, LocalTime, Settings};
 use sidepulse_core::{
@@ -492,7 +492,7 @@ fn replay(case: &Value) -> Result<(), String> {
         sleep: Box::new(shared.clone()),
         marker: Box::new(shared.clone()),
     };
-    let mut runtime = Runtime::new(Arc::clone(&outputs), mac);
+    let mut runtime = Runtime::new(Arc::clone(&outputs), mac, StartGrace::LikePython);
     let mut python = KnownSleep::default();
     let mut rust = KnownSleep::default();
     let mut passed_ms = 0;
@@ -627,7 +627,7 @@ fn a_service_that_ends_for_any_reason_releases_what_it_holds() {
             sleep: Box::new(shared.clone()),
             marker: Box::new(shared.clone()),
         };
-        let mut runtime = Runtime::new(outputs, mac);
+        let mut runtime = Runtime::new(outputs, mac, StartGrace::LikePython);
         runtime.tick(&snapshot(&[AgentMode::Working]), at(0));
         assert!(shared.world().is_awake && shared.world().is_sleep_disabled);
         std::panic::resume_unwind(Box::new("an unexpected error"));

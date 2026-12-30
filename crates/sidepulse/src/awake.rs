@@ -155,10 +155,6 @@ impl ClosedLidAwake {
         matches!(self.owner, Owner::Us | Owner::Other)
     }
 
-    pub fn is_value_on(&mut self) -> bool {
-        self.setting.is_disabled() == Some(true)
-    }
-
     pub fn is_helper_installed(&mut self) -> bool {
         self.setting.is_helper_installed()
     }

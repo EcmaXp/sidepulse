@@ -269,13 +269,6 @@ pub struct AwakeActivity {
     grace_until_ms: Option<u64>,
 }
 impl AwakeActivity {
-    pub fn in_grace(now_ms: u64) -> Self {
-        Self {
-            last_mode: None,
-            grace_until_ms: Some(now_ms.saturating_add(300_000)),
-        }
-    }
-
     pub fn requested(&mut self, mode: crate::AgentMode, now_ms: u64) -> bool {
         use crate::AgentMode;
         let requested = match mode {

@@ -83,6 +83,21 @@ impl Activity {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartGrace {
+    FiveMinutes,
+    LikePython,
+}
+
+impl StartGrace {
+    fn time(self) -> Duration {
+        match self {
+            Self::FiveMinutes => Duration::from_secs(300),
+            Self::LikePython => Duration::ZERO,
+        }
+    }
+}
+
 pub struct Runtime {
     outputs: Arc<Outputs>,
     sensors: Box<dyn Sensors>,
@@ -91,7 +106,8 @@ pub struct Runtime {
     keep_awake: KeepAwake,
     closed_lid: ClosedLidAwake,
     grace: AwakeActivity,
-    needs_start_grace: bool,
+    start_grace: StartGrace,
+    awake_until: Option<Duration>,
     is_closed: bool,
     is_agent_awake: bool,
     is_battery_low: bool,
@@ -183,18 +199,17 @@ fn migrated(settings: &Settings, found: &[Device]) -> Option<Vec<DeviceSetting>>
 }
 
 impl Runtime {
-    pub fn new(outputs: Arc<Outputs>, mac: Mac) -> Self {
-        let mut closed_lid = ClosedLidAwake::new(mac.sleep, mac.marker);
-        let needs_start_grace = closed_lid.is_value_on();
+    pub fn new(outputs: Arc<Outputs>, mac: Mac, start_grace: StartGrace) -> Self {
         Self {
             outputs,
             sensors: mac.sensors,
             finder: mac.finder,
             journal: mac.journal,
             keep_awake: KeepAwake::new(mac.assertion),
-            closed_lid,
+            closed_lid: ClosedLidAwake::new(mac.sleep, mac.marker),
             grace: AwakeActivity::default(),
-            needs_start_grace,
+            start_grace,
+            awake_until: None,
             is_closed: false,
             is_agent_awake: false,
             is_battery_low: false,
@@ -293,10 +308,11 @@ impl Runtime {
 
     fn sync_awake(&mut self, settings: &Settings, activity: Activity, now: Now) {
         let now_ms = u64::try_from(now.monotonic.as_millis()).unwrap_or(u64::MAX);
-        if std::mem::take(&mut self.needs_start_grace) {
-            self.grace = AwakeActivity::in_grace(now_ms);
-        }
-        self.is_agent_awake = self.grace.requested(activity.awake_mode, now_ms);
+        let awake_until = *self
+            .awake_until
+            .get_or_insert(now.monotonic + self.start_grace.time());
+        self.is_agent_awake =
+            self.grace.requested(activity.awake_mode, now_ms) || now.monotonic < awake_until;
         let power = self.battery.as_ref().map(|battery| BatteryPower {
             percent: f64::from(battery.percent),
             present: battery.battery_present,

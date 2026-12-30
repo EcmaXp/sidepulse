@@ -14,7 +14,7 @@ use sidepulse::awake::AwakeAssertion;
 use sidepulse::endpoint::first_answering;
 use sidepulse::outputs::Now;
 use sidepulse::rehearsal;
-use sidepulse::runtime::{Mac, Runtime, Sensors, SleepReading, Temperatures};
+use sidepulse::runtime::{Mac, Runtime, Sensors, SleepReading, StartGrace, Temperatures};
 use sidepulse::service::{Service, own_socket_and_act};
 use sidepulse::user_files::UserFiles;
 use sidepulse_core::{AgentMode, AggregateStatus, MacSleepSnapshot, MonitorSnapshot};
@@ -25,12 +25,14 @@ mod common;
 
 #[derive(Default)]
 struct QuietSensors {
-    is_sleep_disabled: bool,
+    is_sleep_disabled: Option<bool>,
+    battery: BatterySnapshot,
+    has_external_display: bool,
 }
 
 impl Sensors for QuietSensors {
     fn battery(&mut self, _full_charge_watts: Option<f64>) -> Result<BatterySnapshot, String> {
-        Ok(BatterySnapshot::default())
+        Ok(self.battery.clone())
     }
 
     fn is_lid_closed(&mut self) -> Result<Option<bool>, String> {
@@ -38,13 +40,13 @@ impl Sensors for QuietSensors {
     }
 
     fn is_external_display_active(&mut self) -> Option<bool> {
-        Some(false)
+        Some(self.has_external_display)
     }
 
     fn sleep(&mut self) -> SleepReading {
         SleepReading {
             state: MacSleepSnapshot {
-                sleep_disabled: Some(self.is_sleep_disabled),
+                sleep_disabled: self.is_sleep_disabled,
                 ..MacSleepSnapshot::default()
             },
             error: None,
@@ -87,7 +89,7 @@ fn an_acting_service_follows_the_agents_until_it_is_stopped() {
         assertion: Box::new(held.clone()),
         ..rehearsal::mac(Box::<QuietSensors>::default())
     };
-    let mut runtime = Runtime::new(outputs, mac);
+    let mut runtime = Runtime::new(outputs, mac, StartGrace::LikePython);
     let report =
         json!({"v": 1, "type": "program_status", "scope": "s", "status": {"state": "working"}});
     assert_eq!(ask(&service, &report)["ok"], true);
@@ -116,7 +118,11 @@ fn an_acting_service_follows_the_agents_until_it_is_stopped() {
 fn a_service_ends_when_another_one_owns_its_socket() {
     let outputs = outputs(RecordedLeds::default());
     let (service, signals) = Service::new("test", Arc::clone(&outputs));
-    let mut runtime = Runtime::new(outputs, rehearsal::mac(Box::<QuietSensors>::default()));
+    let mut runtime = Runtime::new(
+        outputs,
+        rehearsal::mac(Box::<QuietSensors>::default()),
+        StartGrace::LikePython,
+    );
     let result = service.act(&mut runtime, &signals, Path::new("/nonexistent"), || {
         Err(io::ErrorKind::AddrInUse.into())
     });
@@ -200,7 +206,11 @@ fn the_publisher_keeps_its_name() {
 fn a_tick_comes_once_a_second_however_many_reports_arrive() {
     let outputs = outputs(RecordedLeds::default());
     let (service, signals) = Service::new("test", Arc::clone(&outputs));
-    let mut runtime = Runtime::new(outputs, rehearsal::mac(Box::<QuietSensors>::default()));
+    let mut runtime = Runtime::new(
+        outputs,
+        rehearsal::mac(Box::<QuietSensors>::default()),
+        StartGrace::LikePython,
+    );
     let started = Instant::now();
     let mut rounds = 0;
     let report =
@@ -314,9 +324,13 @@ fn no_agents() -> MonitorSnapshot {
     }
 }
 
-fn seconds_awake_after_the_start(is_sleep_disabled: bool) -> Option<u64> {
-    let mac = rehearsal::mac(Box::new(QuietSensors { is_sleep_disabled }));
-    let mut runtime = Runtime::new(outputs(RecordedLeds::default()), mac);
+fn seconds_awake_after_the_start(
+    sensors: QuietSensors,
+    grace: StartGrace,
+    agents: impl Fn(u64) -> MonitorSnapshot,
+) -> Option<u64> {
+    let mac = rehearsal::mac(Box::new(sensors));
+    let mut runtime = Runtime::new(outputs(RecordedLeds::default()), mac, grace);
     let start = sidepulse::clock::now();
     (0..400)
         .take_while(|second| {
@@ -324,14 +338,70 @@ fn seconds_awake_after_the_start(is_sleep_disabled: bool) -> Option<u64> {
                 monotonic: start.monotonic + Duration::from_secs(*second),
                 ..start
             };
-            runtime.tick(&no_agents(), now);
-            runtime.view()["closed_lid_awake_active"] == true
+            runtime.tick(&agents(*second), now);
+            let view = runtime.view();
+            assert_eq!(view["keep_awake_active"], view["closed_lid_awake_active"]);
+            view["closed_lid_awake_active"] == true
         })
         .last()
 }
 
 #[test]
-fn a_restarted_service_waits_for_the_agents_before_it_allows_sleep() {
-    assert_eq!(seconds_awake_after_the_start(true), Some(299));
-    assert_eq!(seconds_awake_after_the_start(false), None);
+fn every_start_waits_five_minutes_for_the_agents_before_it_allows_sleep() {
+    for is_sleep_disabled in [Some(false), Some(true), None] {
+        let sensors = || QuietSensors {
+            is_sleep_disabled,
+            ..QuietSensors::default()
+        };
+        let awake = |grace| seconds_awake_after_the_start(sensors(), grace, |_| no_agents());
+        assert_eq!(awake(StartGrace::FiveMinutes), Some(299));
+        assert_eq!(awake(StartGrace::LikePython), None);
+    }
+}
+
+#[test]
+fn an_agent_that_ends_early_does_not_shorten_the_wait_for_the_others() {
+    let agents = |second| {
+        let mut snapshot = no_agents();
+        if second < 10 {
+            snapshot.aggregate.mode = AgentMode::Working;
+        }
+        snapshot
+    };
+    let awake =
+        seconds_awake_after_the_start(QuietSensors::default(), StartGrace::FiveMinutes, agents);
+    assert_eq!(awake, Some(299));
+}
+
+#[test]
+fn a_low_battery_and_an_external_display_come_before_the_start_grace() {
+    let low_battery = QuietSensors {
+        battery: battery(5, false),
+        ..QuietSensors::default()
+    };
+    let grace = StartGrace::FiveMinutes;
+    assert_eq!(
+        seconds_awake_after_the_start(low_battery, grace, |_| no_agents()),
+        None
+    );
+
+    let at_a_desk = QuietSensors {
+        battery: battery(80, true),
+        has_external_display: true,
+        ..QuietSensors::default()
+    };
+    let mac = rehearsal::mac(Box::new(at_a_desk));
+    let mut runtime = Runtime::new(outputs(RecordedLeds::default()), mac, grace);
+    runtime.tick(&no_agents(), sidepulse::clock::now());
+    assert_eq!(runtime.view()["closed_lid_awake_active"], false);
+    assert_eq!(runtime.view()["keep_awake_active"], true);
+}
+
+fn battery(percent: i32, is_plugged: bool) -> BatterySnapshot {
+    BatterySnapshot {
+        percent,
+        is_plugged,
+        battery_present: true,
+        ..BatterySnapshot::default()
+    }
 }
