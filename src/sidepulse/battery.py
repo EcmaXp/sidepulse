@@ -17,6 +17,7 @@ from .device_writer import (
     resolve_target_path,
     write_led_program,
 )
+from .iokit_properties import read_properties, report_fallback
 from .led_status import led_count_for_target
 from .led_status import apply_brightness, normalize_brightness
 
@@ -151,9 +152,15 @@ CommandRunner = Callable[..., subprocess.CompletedProcess]
 def read_battery_snapshot(
     *,
     full_charge_watts: float | None = None,
-    runner: CommandRunner = subprocess.run,
+    runner: CommandRunner | None = None,
 ) -> BatterySnapshot:
-    result = runner(
+    if runner is None:
+        try:
+            snapshot = snapshot_from_ioreg_props(read_battery_properties())
+            return snapshot_with_full_charge_watts(snapshot, full_charge_watts)
+        except Exception as exc:
+            report_fallback("battery", exc)
+    result = (runner or subprocess.run)(
         ["ioreg", "-r", "-n", "AppleSmartBattery", "-a"],
         check=True,
         capture_output=True,
@@ -164,6 +171,13 @@ def read_battery_snapshot(
         data = data.encode("utf-8")
     snapshot = parse_ioreg_battery_plist(data)
     return snapshot_with_full_charge_watts(snapshot, full_charge_watts)
+
+
+def read_battery_properties() -> dict[str, Any]:
+    properties = read_properties("AppleSmartBattery")
+    if missing := {"CurrentCapacity", "ExternalConnected"} - properties.keys():
+        raise OSError(f"AppleSmartBattery lacks {', '.join(sorted(missing))}")
+    return properties
 
 
 def parse_ioreg_battery_plist(data: bytes | str) -> BatterySnapshot:

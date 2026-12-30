@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
 
+from .iokit_properties import read_bool_property, report_fallback
 from .settings import (
     CLOSED_LID_AWAKE_AGENTS,
     CLOSED_LID_AWAKE_ALWAYS,
@@ -87,10 +88,15 @@ def closed_lid_awake_should_hold(policy: str, *, agents_active: bool) -> bool:
 
 def read_lid_closed(
     *,
-    runner: CommandRunner = subprocess.run,
+    runner: CommandRunner | None = None,
     command: Sequence[str] = IOREG_CLAMSHELL_COMMAND,
 ) -> bool | None:
-    result = runner(
+    if runner is None and command is IOREG_CLAMSHELL_COMMAND:
+        try:
+            return read_bool_property("IOPMrootDomain", "AppleClamshellState")
+        except Exception as exc:
+            report_fallback("lid", exc)
+    result = (runner or subprocess.run)(
         list(command),
         check=True,
         capture_output=True,
