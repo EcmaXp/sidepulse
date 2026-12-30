@@ -4,13 +4,13 @@ members = [
   "crates/sidepulse-device",
   "crates/sidepulse-helpers",
   "crates/sidepulse-hook-config",
-  "crates/sidepulse-links",
   "crates/sidepulse-platform",
-  "crates/sidepulse-relay",
 ]
 exclude = [
   "crates/sidepulse-cli",
   "crates/sidepulse-daemon",
+  "crates/sidepulse-links",
+  "crates/sidepulse-relay",
   "crates/sidepulse-tray",
   "crates/sidepulse-ui-model",
 ]
