@@ -15,6 +15,7 @@ use sidepulse_device::{
 use crate::settings::{LedDisplay, LocalTime, Settings, default_lid_animation};
 
 const BATTERY_TRANSITION_MS: u32 = 360;
+pub const USB_ROOT: &str = "/dev/sidepulse-usb/";
 const AFTER_ANIMATION: Duration = Duration::from_millis(150);
 
 pub trait LedWriter: Send {
@@ -52,7 +53,7 @@ impl Device {
     }
 
     fn leds(&self) -> usize {
-        if self.target.starts_with("sidepulse-usb:") {
+        if self.target.starts_with(USB_ROOT) {
             self.led_count.unwrap_or(2)
         } else {
             led_count_for_target(Path::new(&self.target))
@@ -406,10 +407,18 @@ impl Outputs {
             return refuse("Device previews are paused during Dark Hours");
         }
         let mut writer = self.writer();
-        let written = writer.write(program, target).map_err(StatusError::new)?;
+        let known = self
+            .devices()
+            .into_iter()
+            .find(|device| device.target == target || device.root == target);
+        let Some(device) = known else {
+            return refuse("No SidePulse device has this target");
+        };
+        let written = writer
+            .write(program, &device.target)
+            .map_err(StatusError::new)?;
         let mut state = self.state();
         state.manual_pause_until = now.monotonic + hold;
-        state.programs.remove(target);
         state.programs.remove(&written);
         let ids: Vec<_> = state
             .devices

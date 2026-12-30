@@ -34,7 +34,7 @@ MODES = [mode.value for mode in AgentMode]
 PRO = {"root": "/Volumes/SidePulse", "target": "/Volumes/SidePulse/LEDS.LED", "reason": "contains LEDS.LED",
        "device_id": "sidepulse:PRO-1", "model": "SidePulse Pro", "version": "1.1.18", "serial": "PRO-1",
        "connection": "drive", "led_count": 8}
-DOT = {"root": "sidepulse-usb:DOT-1", "target": "sidepulse-usb:Dot-001-002", "reason": "USB control",
+DOT = {"root": "/dev/sidepulse-usb/Dot-001-002", "target": "/dev/sidepulse-usb/Dot-001-002", "reason": "USB control",
        "device_id": "sidepulse:DOT-1", "model": "SidePulse Dot", "version": "1.1.17", "serial": "DOT-1",
        "connection": "USB", "led_count": 2}
 OLD = {"root": "/Volumes/PulseDot", "target": "/Volumes/PulseDot/LEDS.LED", "reason": "name matches device",
@@ -315,16 +315,17 @@ def random_change(rng: random.Random, world: World) -> dict:
     return {"kind": kind, "value": value}
 
 
-def random_command(rng: random.Random) -> dict:
-    commands = (
+def random_command(rng: random.Random, targets: list[str]) -> dict:
+    commands = [
         {"type": "output_control", "enabled": rng.random() < 0.6}, {"type": "output_control", "pause_seconds": 5},
         {"type": "output_control", "battery_preview_seconds": 10}, {"type": "output_control", "keep_awake_enabled": rng.random() < 0.6},
-        {"type": "write_led", "program": rng.choice(("off", "#FF0000")), "target": rng.choice((PRO["target"], DOT["target"])),
-         "hold_seconds": rng.choice((0, 3))},
         {"type": "play_lid_animation", "kind": rng.choice(("open", "closed", "ajar"))},
         {"type": "play_lid_animation", "kind": "open", "program": rng.choice(("#00FF00\\nrepeat", "", 5)),
          "duration_seconds": rng.choice((2, 0, "1", 4000))},
-    )
+    ]
+    if targets:
+        commands.append({"type": "write_led", "program": rng.choice(("off", "#FF0000")), "target": rng.choice(targets),
+                         "hold_seconds": rng.choice((0, 3))})
     return {"v": 1, **rng.choice(commands)}
 
 
@@ -367,7 +368,8 @@ def service_case(seed: int, length: int) -> dict:
                     apply(world, running_service, change)
                 step: dict = {"passed_ms": passed_ms, "changes": changes}
                 if rng.random() < 0.2:
-                    step["command"] = random_command(rng)
+                    targets = [str(device.target) for device in running_service.runtime.devices]
+                    step["command"] = random_command(rng, targets)
                     step["answer"] = json.loads(json.dumps(answered(running_service, step["command"])))
                 running_service.runtime.poll()
                 running_service.sync_outputs()

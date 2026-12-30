@@ -318,7 +318,7 @@ def request_bodies() -> dict[str, bytes]:
 
     def led(**fields: object) -> bytes:
         return body({"v": 1, "type": "write_led", "program": "0:#00E5FF 400ms ease\nrepeat\n",
-                     "target": "sidepulse-usb:Dot-001-002", "hold_seconds": 0, **fields})
+                     "target": "/dev/sidepulse-usb/Dot-001-002", "hold_seconds": 0, **fields})
 
     padding = MAX - len(body(hookd_report(padding="")))
     return {

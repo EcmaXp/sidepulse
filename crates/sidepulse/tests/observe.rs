@@ -192,7 +192,7 @@ fn an_observer_collects_answers_writes_no_led_and_leaves_nothing_behind() {
     let write = r#"{"v":1,"type":"write_led","program":"off","target":"/nowhere"}"#;
     assert_eq!(
         ask(&socket, write)["error"],
-        "This service only observes and writes no LED"
+        "No SidePulse device has this target"
     );
 
     assert_eq!(ask(&socket, r#"{"v":1,"type":"service_stop"}"#)["ok"], true);

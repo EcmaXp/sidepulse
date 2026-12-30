@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use sidepulse::outputs::{LedWriter, Outputs, SettingsStore};
+use sidepulse::outputs::{Device, LedWriter, Outputs, SettingsStore};
 use sidepulse::settings::{DeviceSetting, Settings};
 
 #[derive(Clone, Default)]
@@ -28,6 +28,24 @@ impl SettingsStore for DefaultSettings {
     }
 }
 
+pub const DOT_TARGET: &str = "/dev/sidepulse-usb/Dot-001-002";
+
+pub fn dot() -> Device {
+    Device {
+        root: DOT_TARGET.into(),
+        target: DOT_TARGET.into(),
+        reason: "USB control".into(),
+        device_id: Some("sidepulse:DOT-1".into()),
+        model: "SidePulse Dot".into(),
+        version: "1.1.17".into(),
+        serial: "DOT-1".into(),
+        connection: "USB".into(),
+        led_count: Some(2),
+    }
+}
+
 pub fn outputs(writer: impl LedWriter + 'static) -> Arc<Outputs> {
-    Arc::new(Outputs::new(Box::new(writer), Arc::new(DefaultSettings)))
+    let outputs = Outputs::new(Box::new(writer), Arc::new(DefaultSettings));
+    outputs.set_devices(vec![dot()]);
+    Arc::new(outputs)
 }

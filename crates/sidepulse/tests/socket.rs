@@ -16,7 +16,7 @@ use sidepulse::server::ProgramServer;
 use sidepulse::service::{Service, Signal};
 use tempfile::TempDir;
 
-use common::{RecordedLeds, outputs};
+use common::{DOT_TARGET, RecordedLeds, outputs};
 
 struct Running {
     server: Option<ProgramServer>,
@@ -121,7 +121,7 @@ fn the_clients_of_this_socket_get_the_answers_of_python() {
     }
     let writes = running.leds.0.lock().unwrap();
     assert_eq!(writes.len(), 1);
-    assert_eq!(writes[0].1, "sidepulse-usb:Dot-001-002");
+    assert_eq!(writes[0].1, DOT_TARGET);
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn a_slow_led_does_not_hold_up_a_question_about_the_state() {
     }
     let (service, _signals) = Service::new("observer-1", outputs(SlowLeds));
     thread::scope(|scope| {
-        let write = br#"{"v":1,"type":"write_led","program":"off","target":"t"}"#;
+        let write = br#"{"v":1,"type":"write_led","program":"off","target":"/dev/sidepulse-usb/Dot-001-002"}"#;
         let slow = scope.spawn(|| service.answer(write));
         thread::sleep(Duration::from_millis(100));
         let started = Instant::now();
@@ -275,4 +275,20 @@ fn a_stop_command_is_answered_and_passed_on() {
     let answer = ask(&running.socket, br#"{"v":1,"type":"service_stop"}"#);
     assert_eq!(answer, json!({"ok": true}));
     assert_eq!(running.signals.try_recv(), Ok(Signal::Stop));
+}
+
+#[test]
+fn a_program_is_written_only_to_a_device_that_was_found() {
+    let running = running();
+    for target in [
+        "/Volumes/Backup",
+        "/tmp",
+        "../LEDS.LED",
+        "/dev/sidepulse-usb/Dot-009-009",
+    ] {
+        let write = json!({"v": 1, "type": "write_led", "program": "off", "target": target});
+        let answer = ask(&running.socket, write.to_string().as_bytes());
+        assert_eq!(answer["error"], "No SidePulse device has this target");
+    }
+    assert!(running.leds.0.lock().unwrap().is_empty());
 }
