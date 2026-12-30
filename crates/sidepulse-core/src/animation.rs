@@ -15,7 +15,12 @@ pub const ANIMATION_STATES: [&str; 10] = [
     "lid_open",
     "lid_closed",
 ];
-pub const BUILTIN_PROFILE_IDS: [&str; 3] = ["profile:cyan", "profile:ember", "profile:purple"];
+pub const BUILTIN_PROFILE_IDS: [&str; 4] = [
+    "profile:cyan",
+    "profile:ember",
+    "profile:neon",
+    "profile:purple",
+];
 
 pub fn default_animation(state: &str) -> &'static str {
     match state {
@@ -207,7 +212,7 @@ pub fn unique_animation_id(prefix: &str, name: &str, used: impl Fn(&str) -> bool
 }
 
 pub fn builtin_animation_profiles() -> BTreeMap<String, AnimationProfile> {
-    ["cyan", "ember", "purple"]
+    ["cyan", "ember", "neon", "purple"]
         .into_iter()
         .map(|color| {
             let animations = ANIMATION_STATES
@@ -219,6 +224,11 @@ pub fn builtin_animation_profiles() -> BTreeMap<String, AnimationProfile> {
                         format!(
                             "{color}-{}",
                             match state {
+                                "working" | "tool_running" | "long_task_progress"
+                                    if color == "neon" =>
+                                {
+                                    "roll"
+                                }
                                 "working" | "tool_running" | "long_task_progress" => "tide",
                                 "waiting_for_input" | "blocked_error" => "attention",
                                 "completed" => "complete",
@@ -236,6 +246,7 @@ pub fn builtin_animation_profiles() -> BTreeMap<String, AnimationProfile> {
                     name: match color {
                         "cyan" => "Cyan",
                         "ember" => "Ember",
+                        "neon" => "Neon",
                         _ => "Purple",
                     }
                     .into(),
@@ -262,6 +273,7 @@ mod tests {
                 "profile:ember",
                 include_str!("../resources/fixtures/animation-profile-ember.json"),
             ),
+            ("profile:neon", include_str!("../../../profiles/neon.json")),
             (
                 "profile:purple",
                 include_str!("../resources/fixtures/animation-profile-purple.json"),
