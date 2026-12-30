@@ -1,0 +1,24 @@
+SidePulse in Rust: an unofficial port
+
+This repository is a modified fork of https://github.com/inteliwear/sidepulse.
+The makers of SidePulse did not make it and do not support it. The name
+SidePulse and its icon belong to them.
+
+The port is derived from two commits of that repository, both under the MIT
+License in the file LICENSE:
+
+- main at 4fb9f1de2909903ab9526342af7d683c31d114b4: the Python program
+- codex/rust-migration at 75265ac340bc04ed400f24ea1ce164d9e163812f: the
+  unfinished Rust port of Peter Kuhar, on which the files in crates/ build
+
+Authors of that code, from its history: Peter Kuhar (also as unrelatedlabs),
+Alexander Prendota, Jakub Chrzanowski, Colby, Carl Brugger, mac8005,
+Corey Quinn, ben, and Maxim Kich.
+
+src/sidepulse/_vendor/read2me.py and src/sidepulse/usb_control.py come from
+another source checkout of the makers of SidePulse, named in
+src/sidepulse/_vendor/README.md. src/sidepulse/resources/sdled.wasm and the
+archives in firmware/ are theirs and unchanged. Their source is not public.
+
+The licenses of the Rust crates in a built program are listed in the file
+THIRD-PARTY-LICENSES.html that cargo-about writes for it.

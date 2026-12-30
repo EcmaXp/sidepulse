@@ -1,4 +1,14 @@
-# sidepulse
+# sidepulse in Rust (unofficial fork)
+
+> **This is an unofficial port of [SidePulse](https://github.com/inteliwear/sidepulse)
+> from Python to Rust, in a fork. The makers of SidePulse did not make it and do
+> not support it.** For the original program, its installer and its support, go to
+> their repository. [`NOTICE`](NOTICE) names the authors and the commits that
+> this port builds on.
+
+The Rust programs are in [`crates/`](crates/) and run on macOS. They are not
+finished. Everything below describes the Python program, which stays in
+[`src/`](src/) unchanged except for a few fixes.
 
 `sidepulse` is the command-line and macOS companion project for
 [SidePulse](https://sidepulse.io).
@@ -22,18 +32,6 @@ The LED control DSL is described in [`LEDS_FORMAT.md`](LEDS_FORMAT.md).
 
 Firmware downloads and release notes are available in
 [`firmware/README.md`](firmware/README.md).
-
-## Rust migration preview
-
-A native Rust implementation is available on the migration branch. Monitoring,
-hooks, settings, history, device and phone output, and power decisions belong to
-headless crates; tray/settings/virtual-display clients use the shared protocol.
-The workspace builds for macOS, Windows, and Linux. The installed Python release
-remains authoritative while native UI, hardware, and release gates are validated.
-
-See [architecture and progress](docs/design/rust-architecture.md),
-[native package setup and update](packaging/NATIVE.md), and
-[Rust examples](crates/sidepulse-examples/README.md).
 
 ## Installation
 
