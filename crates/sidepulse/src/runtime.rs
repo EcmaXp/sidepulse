@@ -9,7 +9,7 @@ use sidepulse_core::{
 };
 use sidepulse_device::battery_diagnostics::BatterySnapshot;
 
-use crate::awake::{AwakeAssertion, ClosedLidAwake, KeepAwake, SystemSleep};
+use crate::awake::{AwakeAssertion, ClosedLidAwake, KeepAwake, Marker, Owner, SleepSetting};
 use crate::history::Observed;
 use crate::outputs::{Device, Now, Outputs, Scene};
 use crate::settings::{DeviceSetting, Settings};
@@ -55,7 +55,8 @@ pub struct Mac {
     pub finder: Box<dyn DeviceFinder>,
     pub journal: Box<dyn Journal>,
     pub assertion: Box<dyn AwakeAssertion>,
-    pub sleep: Box<dyn SystemSleep>,
+    pub sleep: Box<dyn SleepSetting>,
+    pub marker: Box<dyn Marker>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -106,6 +107,14 @@ pub struct Runtime {
     next_sleep: Duration,
     next_history: Duration,
     next_keepalive: Duration,
+}
+
+fn owner_name(owner: Owner) -> Option<&'static str> {
+    match owner {
+        Owner::Us => Some("sidepulse"),
+        Owner::Other => Some("other"),
+        Owner::Nobody | Owner::Unsettled => None,
+    }
 }
 
 fn percent_text(percent: f64) -> String {
@@ -179,7 +188,7 @@ impl Runtime {
             finder: mac.finder,
             journal: mac.journal,
             keep_awake: KeepAwake::new(mac.assertion),
-            closed_lid: ClosedLidAwake::new(mac.sleep),
+            closed_lid: ClosedLidAwake::new(mac.sleep, mac.marker),
             grace: AwakeActivity::default(),
             is_agent_awake: false,
             is_battery_low: false,
@@ -308,11 +317,11 @@ impl Runtime {
             &mut self.keep_awake_error,
             self.keep_awake.last_error.as_ref(),
         );
-        self.sync_closed_lid(settings);
+        self.sync_closed_lid(settings, now);
     }
 
-    fn sync_closed_lid(&mut self, settings: &Settings) {
-        let was_held = self.closed_lid.is_held_by_us();
+    fn sync_closed_lid(&mut self, settings: &Settings, now: Now) {
+        let was_disabled = self.closed_lid.is_sleep_disabled();
         let has_external_display = self.sensors.is_external_display_active();
         let is_plugged = self
             .battery
@@ -326,10 +335,14 @@ impl Runtime {
         } else {
             settings.sleep_policy
         };
-        self.closed_lid.update(policy, self.is_agent_awake);
-        let is_held = self.closed_lid.is_held_by_us();
-        if was_held != is_held {
-            let state = if is_held { "active" } else { "released" };
+        self.closed_lid
+            .update(policy, self.is_agent_awake, now.monotonic);
+        for note in self.closed_lid.take_notes() {
+            self.journal.log(&note);
+        }
+        let is_disabled = self.closed_lid.is_sleep_disabled();
+        if was_disabled != is_disabled {
+            let state = if is_disabled { "active" } else { "released" };
             let policy = json!(settings.sleep_policy);
             let policy = policy.as_str().unwrap_or_default();
             self.journal
@@ -383,7 +396,7 @@ impl Runtime {
 
     fn accept_lid(&mut self, is_closed: bool, settings: &Settings, activity: Activity, now: Now) {
         let previous = self.is_lid_closed.replace(is_closed);
-        self.sync_closed_lid(settings);
+        self.sync_closed_lid(settings, now);
         if previous.is_none_or(|previous| previous == is_closed) {
             return;
         }
@@ -437,7 +450,8 @@ impl Runtime {
             is_battery_low: self.is_battery_low,
             min_battery_percent: settings.min_battery_percent,
             is_closed_lid_requested: self.closed_lid.is_requested,
-            is_closed_lid_held: self.closed_lid.is_held_by_us(),
+            is_closed_lid_active: self.closed_lid.is_sleep_disabled(),
+            closed_lid_owner: owner_name(self.closed_lid.owner()),
         }
         .to_json();
         let error = self.journal.record(&row).err();
@@ -461,7 +475,8 @@ impl Runtime {
             "history_error": self.history_error,
             "keep_awake_enabled": self.keep_awake.is_enabled(),
             "keep_awake_active": self.keep_awake.is_held(),
-            "closed_lid_awake_active": self.closed_lid.is_held_by_us(),
+            "closed_lid_awake_active": self.closed_lid.is_sleep_disabled(),
+            "closed_lid_awake_owner": owner_name(self.closed_lid.owner()),
             "battery_safeguard_active": self.is_battery_low,
             "app_update": {},
         })

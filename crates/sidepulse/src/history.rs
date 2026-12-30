@@ -18,7 +18,8 @@ pub struct Observed<'a> {
     pub is_battery_low: bool,
     pub min_battery_percent: f64,
     pub is_closed_lid_requested: bool,
-    pub is_closed_lid_held: bool,
+    pub is_closed_lid_active: bool,
+    pub closed_lid_owner: Option<&'static str>,
 }
 
 pub fn display_status(mode: AgentMode) -> &'static str {
@@ -76,7 +77,8 @@ impl Observed<'_> {
             "sleep_prevention_battery_safeguard_active": self.is_battery_low,
             "sleep_prevention_min_battery_percent": self.min_battery_percent,
             "sidepulse_closed_lid_awake_requested": self.is_closed_lid_requested,
-            "sidepulse_closed_lid_awake_active": self.is_closed_lid_held,
+            "sidepulse_closed_lid_awake_active": self.is_closed_lid_active,
+            "sidepulse_closed_lid_awake_owner": self.closed_lid_owner,
             "mac_sleep_prevented": is_prevented,
             "mac_sleep_disabled": sleep.and_then(|state| state.sleep_disabled),
             "mac_prevent_system_sleep": sleep.and_then(|state| state.prevent_system_sleep),

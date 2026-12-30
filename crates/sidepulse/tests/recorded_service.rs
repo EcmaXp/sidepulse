@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use sidepulse::awake::{AwakeAssertion, SystemSleep};
+use sidepulse::awake::{AwakeAssertion, Marker, SleepSetting};
 use sidepulse::outputs::{Device, LedWriter, Now, Outputs, SettingsStore};
 use sidepulse::runtime::{
     DeviceFinder, Journal, Mac, Runtime, Sensors, SleepReading, Temperatures,
@@ -104,6 +104,7 @@ struct World {
     sleep: SleepReading,
     is_awake: bool,
     is_sleep_disabled: bool,
+    is_marked: bool,
 }
 
 #[derive(Clone)]
@@ -213,7 +214,23 @@ impl AwakeAssertion for Shared {
     }
 }
 
-impl SystemSleep for Shared {
+impl Marker for Shared {
+    fn is_set(&mut self) -> bool {
+        self.world().is_marked
+    }
+
+    fn set(&mut self) -> Result<(), String> {
+        self.world().is_marked = true;
+        Ok(())
+    }
+
+    fn clear(&mut self) -> Result<(), String> {
+        self.world().is_marked = false;
+        Ok(())
+    }
+}
+
+impl SleepSetting for Shared {
     fn is_helper_installed(&mut self) -> bool {
         self.world().has_helper
     }
@@ -235,7 +252,7 @@ impl SystemSleep for Shared {
         Ok(())
     }
 
-    fn was_left_disabled_by_us(&mut self) -> bool {
+    fn is_change_running(&mut self) -> bool {
         false
     }
 
@@ -403,6 +420,16 @@ impl KnownSleep {
     }
 }
 
+fn without_owner(row: &Value) -> Value {
+    let mut row = row.clone();
+    let owner = row
+        .as_object_mut()
+        .unwrap()
+        .remove("sidepulse_closed_lid_awake_owner");
+    assert!(owner.is_some());
+    row
+}
+
 fn is_comparable(line: &&Value) -> bool {
     !line.as_str().unwrap().starts_with("closed_lid_awake error")
 }
@@ -428,6 +455,7 @@ fn replay(case: &Value) -> Result<(), String> {
         journal: Box::new(shared.clone()),
         assertion: Box::new(shared.clone()),
         sleep: Box::new(shared.clone()),
+        marker: Box::new(shared.clone()),
     };
     let mut runtime = Runtime::new(Arc::clone(&outputs), mac);
     let mut python = KnownSleep::default();
@@ -473,7 +501,7 @@ fn replay(case: &Value) -> Result<(), String> {
             "effects": rust.effects_that_change_something(&json!(world.effects)),
             "logs": world.logs.iter().map(|line| json!(line)).collect::<Vec<_>>()
                 .iter().filter(is_comparable).collect::<Vec<_>>(),
-            "rows": world.rows,
+            "rows": world.rows.iter().map(without_owner).collect::<Vec<_>>(),
             "errors": outputs.info()["output_errors"],
             "view": view,
         });
@@ -558,6 +586,7 @@ fn a_service_that_ends_for_any_reason_releases_what_it_holds() {
             journal: Box::new(shared.clone()),
             assertion: Box::new(shared.clone()),
             sleep: Box::new(shared.clone()),
+            marker: Box::new(shared.clone()),
         };
         let mut runtime = Runtime::new(outputs, mac);
         runtime.tick(&snapshot(&[AgentMode::Working]), at(0));

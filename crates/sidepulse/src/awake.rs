@@ -1,4 +1,8 @@
+use std::time::Duration;
+
 use sidepulse_core::AwakePolicy;
+
+const NOTE_INTERVAL: Duration = Duration::from_secs(60);
 
 pub trait AwakeAssertion: Send {
     fn hold(&mut self) -> Result<(), String>;
@@ -6,12 +10,18 @@ pub trait AwakeAssertion: Send {
     fn is_held(&mut self) -> bool;
 }
 
-pub trait SystemSleep: Send {
+pub trait SleepSetting: Send {
     fn is_helper_installed(&mut self) -> bool;
     fn is_disabled(&mut self) -> Option<bool>;
     fn set_disabled(&mut self, is_disabled: bool) -> Result<(), String>;
-    fn was_left_disabled_by_us(&mut self) -> bool;
+    fn is_change_running(&mut self) -> bool;
     fn sleep_display(&mut self) -> Result<(), String>;
+}
+
+pub trait Marker: Send {
+    fn is_set(&mut self) -> bool;
+    fn set(&mut self) -> Result<(), String>;
+    fn clear(&mut self) -> Result<(), String>;
 }
 
 pub struct KeepAwake {
@@ -65,47 +75,74 @@ impl KeepAwake {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Owner {
+    Nobody,
+    Us,
+    Other,
+    Unsettled,
+}
+
 pub struct ClosedLidAwake {
-    sleep: Box<dyn SystemSleep>,
+    setting: Box<dyn SleepSetting>,
+    marker: Box<dyn Marker>,
+    owner: Owner,
     is_allowed: bool,
-    is_ours: bool,
-    is_foreign: bool,
     has_failed: bool,
     last_policy: AwakePolicy,
+    next_reset_note: Duration,
+    notes: Vec<String>,
     pub is_requested: bool,
     pub last_error: Option<String>,
 }
 
 impl ClosedLidAwake {
-    pub fn new(mut sleep: Box<dyn SystemSleep>) -> Self {
-        let is_allowed = sleep.is_helper_installed();
-        let is_ours = sleep.was_left_disabled_by_us();
-        Self {
-            sleep,
+    pub fn new(mut setting: Box<dyn SleepSetting>, marker: Box<dyn Marker>) -> Self {
+        let is_allowed = setting.is_helper_installed();
+        let mut controller = Self {
+            setting,
+            marker,
+            owner: Owner::Nobody,
             is_allowed,
-            is_ours,
-            is_foreign: false,
             has_failed: false,
             last_policy: AwakePolicy::Never,
+            next_reset_note: Duration::ZERO,
+            notes: Vec::new(),
             is_requested: false,
             last_error: None,
+        };
+        if controller.marker.is_set() {
+            controller.owner = Owner::Unsettled;
+            controller.settle();
+            if controller.owner == Owner::Us {
+                controller.note("disablesleep was left on by an earlier run and is taken over");
+            }
         }
+        controller
     }
 
-    pub fn is_held_by_us(&self) -> bool {
-        self.is_ours
+    pub fn owner(&self) -> Owner {
+        self.owner
     }
 
     pub fn is_sleep_disabled(&self) -> bool {
-        self.is_ours || self.is_foreign
+        matches!(self.owner, Owner::Us | Owner::Other)
     }
 
     pub fn is_helper_installed(&mut self) -> bool {
-        self.sleep.is_helper_installed()
+        self.setting.is_helper_installed()
     }
 
     pub fn sleep_display(&mut self) -> Result<(), String> {
-        self.sleep.sleep_display()
+        self.setting.sleep_display()
+    }
+
+    pub fn take_notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
+    }
+
+    fn note(&mut self, text: &str) {
+        self.notes.push(text.to_owned());
     }
 
     pub fn set_allowed(&mut self, is_allowed: bool) {
@@ -118,36 +155,85 @@ impl ClosedLidAwake {
         }
     }
 
-    pub fn update(&mut self, policy: AwakePolicy, is_agent_active: bool) {
+    pub fn update(&mut self, policy: AwakePolicy, is_agent_active: bool, now: Duration) {
         if policy != self.last_policy {
             self.has_failed = false;
         }
         self.last_policy = policy;
         self.is_requested = policy.should_hold(is_agent_active);
         if self.is_requested {
-            self.hold();
+            self.hold(now);
         } else {
             self.release();
         }
     }
 
-    fn hold(&mut self) {
+    fn settle(&mut self) {
+        if self.owner != Owner::Unsettled || self.setting.is_change_running() {
+            return;
+        }
+        if self.setting.is_disabled() == Some(false) {
+            self.forget();
+        } else {
+            self.owner = Owner::Us;
+        }
+    }
+
+    fn forget(&mut self) {
+        self.owner = Owner::Nobody;
+        if let Err(error) = self.marker.clear() {
+            self.last_error = Some(format!("disablesleep marker: {error}"));
+        }
+    }
+
+    fn hold(&mut self, now: Duration) {
         self.last_error = None;
-        self.is_foreign = false;
-        if self.is_ours || !self.is_allowed {
+        self.settle();
+        if !self.is_allowed || self.owner == Owner::Unsettled {
             return;
         }
-        if self.sleep.is_disabled() == Some(true) {
-            self.is_foreign = true;
+        let is_disabled = self.setting.is_disabled();
+        match (self.owner, is_disabled) {
+            (Owner::Us, Some(true) | None) => {}
+            (Owner::Us, Some(false)) => {
+                if now >= self.next_reset_note {
+                    self.next_reset_note = now + NOTE_INTERVAL;
+                    self.note("disablesleep was reset by another program and is set again");
+                }
+                self.disable();
+            }
+            (_, Some(true)) => {
+                if self.owner != Owner::Other {
+                    self.owner = Owner::Other;
+                    self.note("disablesleep is already on, set by another program");
+                }
+            }
+            (_, Some(false) | None) => {
+                self.owner = Owner::Nobody;
+                if self.has_failed {
+                    return;
+                }
+                if is_disabled.is_none() {
+                    self.note("disablesleep could not be read and is set");
+                }
+                self.disable();
+            }
+        }
+    }
+
+    fn disable(&mut self) {
+        if let Err(error) = self.marker.set() {
+            self.owner = Owner::Nobody;
+            self.has_failed = true;
+            self.last_error = Some(format!("disablesleep marker: {error}"));
             return;
         }
-        if self.has_failed {
-            return;
-        }
-        match self.sleep.set_disabled(true) {
-            Ok(()) => self.is_ours = true,
+        match self.setting.set_disabled(true) {
+            Ok(()) => self.owner = Owner::Us,
             Err(error) => {
                 self.has_failed = true;
+                self.owner = Owner::Unsettled;
+                self.settle();
                 self.last_error = Some(format!("disablesleep: {error}"));
             }
         }
@@ -155,13 +241,17 @@ impl ClosedLidAwake {
 
     pub fn release(&mut self) {
         self.last_error = None;
-        self.is_foreign = false;
         self.has_failed = false;
-        if self.is_ours {
-            match self.sleep.set_disabled(false) {
-                Ok(()) => self.is_ours = false,
+        self.settle();
+        match self.owner {
+            Owner::Nobody | Owner::Unsettled => {}
+            Owner::Other => self.owner = Owner::Nobody,
+            Owner::Us if self.setting.is_change_running() => {}
+            Owner::Us if self.setting.is_disabled() == Some(false) => self.forget(),
+            Owner::Us => match self.setting.set_disabled(false) {
+                Ok(()) => self.forget(),
                 Err(error) => self.last_error = Some(format!("disablesleep: {error}")),
-            }
+            },
         }
     }
 }
