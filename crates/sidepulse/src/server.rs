@@ -20,7 +20,7 @@ const MAX_CLIENTS: usize = 4;
 const READ_TIMEOUT: Duration = Duration::from_millis(500);
 const REQUEST_DEADLINE: Duration = Duration::from_secs(1);
 const REPLY_DEADLINE: Duration = Duration::from_millis(500);
-const DRAIN_TIMEOUT: Duration = Duration::from_secs(1);
+const DRAIN_TIMEOUT: Duration = Duration::from_millis(2500);
 const RETRY_PAUSE: Duration = Duration::from_millis(50);
 const BUSY: &[u8] = br#"{"ok":false,"error":"Daemon is busy; retry shortly"}"#;
 
@@ -57,9 +57,30 @@ impl Drop for Client {
     }
 }
 
-pub struct ProgramServer {
+struct SocketFile {
     path: PathBuf,
     identity: (u64, u64),
+}
+
+impl SocketFile {
+    fn of(path: &Path) -> io::Result<Self> {
+        Ok(Self {
+            path: path.to_path_buf(),
+            identity: identity(path)?,
+        })
+    }
+}
+
+impl Drop for SocketFile {
+    fn drop(&mut self) {
+        if identity(&self.path).is_ok_and(|identity| identity == self.identity) {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+pub struct ProgramServer {
+    file: Option<SocketFile>,
     stop: UnixStream,
     clients: Arc<Clients>,
     accepting: Option<JoinHandle<()>>,
@@ -109,7 +130,7 @@ impl ProgramServer {
         }
         remove_abandoned(path)?;
         let listener = UnixListener::bind(path)?;
-        let identity = identity(path)?;
+        let file = SocketFile::of(path)?;
         fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
         let (stop, stopped) = UnixStream::pair()?;
@@ -119,8 +140,7 @@ impl ProgramServer {
             move || accept_until(&listener, &stopped, &clients, &service)
         })?;
         Ok(Self {
-            path: path.to_path_buf(),
-            identity,
+            file: Some(file),
             stop,
             clients,
             accepting: Some(accepting),
@@ -140,9 +160,7 @@ impl Drop for ProgramServer {
         if let Some(accepting) = self.accepting.take() {
             let _ = accepting.join();
         }
-        if identity(&self.path).is_ok_and(|identity| identity == self.identity) {
-            let _ = fs::remove_file(&self.path);
-        }
+        drop(self.file.take());
         self.clients.wait_until_gone(DRAIN_TIMEOUT);
     }
 }

@@ -1,5 +1,5 @@
-use std::env;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::{env, io};
 
 use nix::unistd::{User, getuid};
 use sha2::{Digest, Sha256};
@@ -49,11 +49,32 @@ fn live_state_homes() -> Vec<PathBuf> {
         .collect()
 }
 
+fn is_same_name(left: &Path, right: &Path) -> bool {
+    left.as_os_str().eq_ignore_ascii_case(right.as_os_str())
+}
+
 pub fn is_live_socket(path: &Path) -> bool {
     let path = resolved(path);
-    path.parent() == Some(&resolved(&fallback_dir()))
+    let is_fallback = path
+        .parent()
+        .is_some_and(|dir| is_same_name(dir, &resolved(&fallback_dir())));
+    is_fallback
         || live_state_homes()
             .iter()
             .map(|home| home.join("sidepulse/agent-monitor/program-status.sock"))
-            .any(|live| resolved(&live) == path)
+            .any(|live| is_same_name(&resolved(&live), &path))
+}
+
+pub fn check_observer_socket(path: &Path) -> io::Result<()> {
+    let refuse = |reason: &str| Err(io::Error::other(format!("{}: {reason}", path.display())));
+    if path.components().any(|part| part == Component::ParentDir) {
+        return refuse("name the socket without ..");
+    }
+    if path.is_symlink() {
+        return refuse("a link cannot be the socket");
+    }
+    if is_live_socket(path) {
+        return refuse("this socket belongs to the real service, name another one");
+    }
+    Ok(())
 }

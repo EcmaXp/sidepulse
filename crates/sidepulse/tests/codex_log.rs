@@ -96,6 +96,35 @@ fn a_decision_for_something_else_keeps_the_wait() {
 }
 
 #[test]
+fn a_decision_is_read_while_codex_still_writes_the_log() {
+    let home = log(&[]);
+    let writer = Connection::open(home.path().join("logs_2.sqlite")).unwrap();
+    writer
+        .execute_batch("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0")
+        .unwrap();
+    writer
+        .execute(
+            "INSERT INTO logs (ts, ts_nanos, thread_id, target, feedback_log_body) \
+             VALUES (1800000001, 0, 'thread', 'codex_core::session::handlers', ?1)",
+            [approval("call-1", "turn-1", "approved")],
+        )
+        .unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert_eq!(mode_after(home.path()), "tool_running");
+}
+
+#[test]
+fn only_the_newest_log_counts() {
+    let body = approval("call-1", "turn-1", "approved");
+    let home = log(&[(1_800_000_001, 0, "thread", &body)]);
+    let old = std::fs::File::open(home.path().join("logs_2.sqlite")).unwrap();
+    old.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1_000))
+        .unwrap();
+    std::fs::write(home.path().join("logs_1.sqlite"), "").unwrap();
+    assert_eq!(mode_after(home.path()), "waiting_for_input");
+}
+
+#[test]
 fn a_missing_or_broken_log_keeps_the_wait() {
     let home = tempfile::tempdir().unwrap();
     assert_eq!(mode_after(home.path()), "waiting_for_input");

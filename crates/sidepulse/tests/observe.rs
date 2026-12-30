@@ -63,8 +63,24 @@ fn started(home: &TempDir, socket: &Path) -> Observer {
     observer
 }
 
+impl Observer {
+    fn ended(&mut self) -> bool {
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(10) {
+            if let Some(status) = self.0.try_wait().unwrap() {
+                return status.success();
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the observer does not end");
+    }
+}
+
 fn ask(socket: &Path, body: &str) -> Value {
     let mut stream = UnixStream::connect(socket).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
     stream.write_all(body.as_bytes()).unwrap();
     stream.shutdown(Shutdown::Write).unwrap();
     let mut reply = Vec::new();
@@ -101,21 +117,39 @@ fn the_socket_of_the_real_service_is_refused_under_every_name() {
     let monitor = live.parent().unwrap();
     fs::create_dir_all(monitor).unwrap();
     symlink(monitor, home.path().join("link")).unwrap();
+    symlink(&live, home.path().join("socket-link")).unwrap();
     let names = [
         live.clone(),
         PathBuf::from(LIVE_SOCKET),
         monitor.join("../agent-monitor/program-status.sock"),
+        monitor.join("../missing/../agent-monitor/program-status.sock"),
+        monitor.join("Program-Status.sock"),
+        home.path().join(LIVE_SOCKET.to_uppercase()),
         home.path().join("link/program-status.sock"),
+        home.path().join("socket-link"),
     ];
     for name in names {
         let output = observe(home.path(), &name).output().unwrap();
-        assert!(
-            error_of(&output).contains("belongs to the real service"),
-            "{}",
-            name.display()
-        );
+        let error = error_of(&output);
+        let is_refused = ["belongs to the real service", "without ..", "a link cannot"]
+            .iter()
+            .any(|reason| error.contains(reason));
+        assert!(is_refused, "{}: {error}", name.display());
     }
     assert!(files_in(monitor).is_empty());
+    assert_eq!(files_in(monitor.parent().unwrap()).len(), 1);
+}
+
+#[test]
+fn a_live_socket_is_refused_before_its_folder_exists() {
+    let home = tempfile::tempdir().unwrap();
+    for name in [LIVE_SOCKET.to_owned(), LIVE_SOCKET.to_uppercase()] {
+        let output = observe(home.path(), &home.path().join(name))
+            .output()
+            .unwrap();
+        assert!(error_of(&output).contains("belongs to the real service"));
+    }
+    assert!(files_in(home.path()).is_empty());
 }
 
 #[test]
@@ -162,7 +196,7 @@ fn an_observer_collects_answers_writes_no_led_and_leaves_nothing_behind() {
     );
 
     assert_eq!(ask(&socket, r#"{"v":1,"type":"service_stop"}"#)["ok"], true);
-    assert!(observer.0.wait().unwrap().success());
+    assert!(observer.ended());
     assert!(files_in(home.path()).is_empty());
 }
 
@@ -179,12 +213,12 @@ fn a_termination_signal_ends_an_observer_cleanly() {
             .unwrap()
             .success()
     );
-    assert!(observer.0.wait().unwrap().success());
+    assert!(observer.ended());
     assert!(!socket.exists());
 }
 
 #[test]
-fn a_tool_that_stays_open_becomes_a_question() {
+fn a_tool_that_stays_open_becomes_a_question_while_others_report() {
     let home = tempfile::tempdir().unwrap();
     let socket = home.path().join("s.sock");
     let _observer = started(&home, &socket);
@@ -193,9 +227,11 @@ fn a_tool_that_stays_open_becomes_a_question() {
     assert_eq!(ask(&socket, report)["ok"], true);
     let mode = || ask(&socket, r#"{"v":1,"type":"get_state"}"#)["snapshot"]["statuses"][0].clone();
     assert_eq!(mode()["mode"], "working");
+    let other = r#"{"v":1,"type":"program_status","scope":"two","status":{"state":"idle"}}"#;
     let started = Instant::now();
     while mode()["mode"] != "waiting_for_input" {
         assert!(started.elapsed() < Duration::from_secs(4));
+        assert_eq!(ask(&socket, other)["ok"], true);
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(mode()["message"], "Is the page open?");

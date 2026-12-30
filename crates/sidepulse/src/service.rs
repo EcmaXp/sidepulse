@@ -2,7 +2,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ use sidepulse_core::{ProgramState, StatusError, StatusResult};
 use crate::clock;
 use crate::codex_log;
 use crate::commands::{LedWriter, NoLeds, OutputCommands};
-use crate::endpoint::is_live_socket;
+use crate::endpoint::check_observer_socket;
 use crate::server::{ProgramServer, refusal};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
@@ -114,15 +114,20 @@ impl Service {
     }
 
     fn run(&self, signals: &Receiver<Signal>, codex_home: &Path) {
+        let mut next_check = Instant::now();
         loop {
             let signal = if self.state().needs_attention() {
-                signals.recv_timeout(POLL_INTERVAL)
+                let now = Instant::now();
+                if now >= next_check {
+                    self.check_waits(codex_home);
+                    next_check = now + POLL_INTERVAL;
+                }
+                signals.recv_timeout(next_check.saturating_duration_since(now))
             } else {
                 signals.recv().map_err(|_| RecvTimeoutError::Disconnected)
             };
             match signal {
-                Ok(Signal::Changed) => {}
-                Err(RecvTimeoutError::Timeout) => self.check_waits(codex_home),
+                Ok(Signal::Changed) | Err(RecvTimeoutError::Timeout) => {}
                 Ok(Signal::Stop) | Err(RecvTimeoutError::Disconnected) => return,
             }
         }
@@ -137,12 +142,7 @@ pub struct Observation {
 }
 
 pub fn observe(options: &Observation) -> io::Result<()> {
-    if is_live_socket(&options.socket) {
-        return Err(io::Error::other(format!(
-            "{} belongs to the real service: name another socket",
-            options.socket.display()
-        )));
-    }
+    check_observer_socket(&options.socket)?;
     let (service, signals) =
         Service::new(&options.publisher, options.session_timeout_seconds, NoLeds);
     let stop = service.signals.clone();

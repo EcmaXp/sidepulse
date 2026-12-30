@@ -23,8 +23,8 @@ fn newest_log(home: &Path) -> Option<PathBuf> {
             let name = name.to_string_lossy();
             name.starts_with("logs_") && name.ends_with(".sqlite")
         })
-        .max_by_key(|entry| entry.metadata().and_then(|info| info.modified()).ok())
         .map(|entry| entry.path())
+        .max_by_key(|path| fs::metadata(path).and_then(|info| info.modified()).ok())
 }
 
 fn decision(log: &Connection, pending: &PendingApproval) -> rusqlite::Result<Option<bool>> {

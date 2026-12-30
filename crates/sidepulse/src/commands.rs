@@ -27,7 +27,7 @@ struct Outputs {
 }
 
 pub struct OutputCommands {
-    writer: Box<dyn LedWriter>,
+    writer: Mutex<Box<dyn LedWriter>>,
     outputs: Mutex<Outputs>,
 }
 
@@ -57,7 +57,7 @@ impl OutputCommands {
     pub fn new(writer: impl LedWriter + 'static) -> Self {
         let now = Instant::now();
         Self {
-            writer: Box::new(writer),
+            writer: Mutex::new(Box::new(writer)),
             outputs: Mutex::new(Outputs {
                 is_enabled: true,
                 is_keeping_awake: true,
@@ -156,7 +156,6 @@ impl OutputCommands {
     }
 
     fn write_led(&self, command: &Value) -> StatusResult<Value> {
-        let mut outputs = self.outputs();
         let hold = duration(command, "hold_seconds", 1.5)?;
         let (Some(program), Some(target)) = (
             command["program"].as_str(),
@@ -166,8 +165,9 @@ impl OutputCommands {
         ) else {
             return refuse("Invalid LED write command");
         };
-        let target = self.writer.write(program, target)?;
-        outputs.manual_pause_until = Instant::now() + hold;
+        let writer = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
+        let target = writer.write(program, target)?;
+        self.outputs().manual_pause_until = Instant::now() + hold;
         Ok(json!({"ok": true, "target": target}))
     }
 }
