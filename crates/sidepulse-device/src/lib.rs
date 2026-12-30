@@ -9,6 +9,11 @@ pub mod animations;
 pub mod battery;
 pub mod battery_diagnostics;
 pub mod led_runtime;
+pub mod read2me;
+pub mod status_file;
+pub mod temperature;
+pub mod transport;
+pub mod usb;
 pub mod virtual_led;
 
 pub const DEFAULT_FILE_NAME: &str = "LEDS.LED";
@@ -108,7 +113,7 @@ pub fn validate_led_text(text: &str) -> io::Result<()> {
 
 pub fn is_device_name(name: &str) -> bool {
     let name = normalized_name(name);
-    ["sidepulse", "pulsedot"]
+    ["sidepulsepro", "sidepulsedot", "pulsedot"]
         .iter()
         .any(|hint| name.contains(hint))
 }

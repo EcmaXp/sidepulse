@@ -1,6 +1,7 @@
 pub mod awake;
 pub mod clock;
 pub mod codex_log;
+pub mod devices;
 pub mod endpoint;
 pub mod history;
 pub mod outputs;

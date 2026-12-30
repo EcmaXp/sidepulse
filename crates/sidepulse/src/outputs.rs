@@ -8,6 +8,7 @@ use sidepulse_core::{AgentMode, StatusError, StatusResult};
 use sidepulse_device::animations::program_for_style;
 use sidepulse_device::battery::{BatteryState, program_for_battery};
 use sidepulse_device::battery_diagnostics::BatterySnapshot;
+use sidepulse_device::usb::DotAddress;
 use sidepulse_device::{
     apply_brightness, led_count_for_target, normalize_led_text, program_for_mode, validate_led_text,
 };
@@ -15,7 +16,6 @@ use sidepulse_device::{
 use crate::settings::{LedDisplay, LocalTime, Settings, default_lid_animation};
 
 const BATTERY_TRANSITION_MS: u32 = 360;
-pub const USB_ROOT: &str = "/dev/sidepulse-usb/";
 const AFTER_ANIMATION: Duration = Duration::from_millis(150);
 
 pub trait LedWriter: Send {
@@ -53,7 +53,7 @@ impl Device {
     }
 
     fn leds(&self) -> usize {
-        if self.target.starts_with(USB_ROOT) {
+        if DotAddress::is_selector(&self.target) {
             self.led_count.unwrap_or(2)
         } else {
             led_count_for_target(Path::new(&self.target))

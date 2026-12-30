@@ -1,0 +1,18 @@
+[
+{"type": "flt ", "data": "00000000", "value": null},
+{"type": "flt ", "data": "00002542", "value": 41.2},
+{"type": "flt ", "data": "66662542", "value": 41.3},
+{"type": "flt ", "data": "c3f50143", "value": 130.0},
+{"type": "flt ", "data": "00000243", "value": null},
+{"type": "flt ", "data": "000040c0", "value": null},
+{"type": "flt ", "data": "0000c07f", "value": null},
+{"type": "flt ", "data": "0000807f", "value": null},
+{"type": "sp78", "data": "0000", "value": null},
+{"type": "sp78", "data": "2940", "value": 41.2},
+{"type": "sp78", "data": "294d", "value": 41.3},
+{"type": "sp78", "data": "ff00", "value": null},
+{"type": "sp78", "data": "7fff", "value": 128.0},
+{"type": "flt ", "data": "6162", "value": null},
+{"type": "sp78", "data": "61626364", "value": null},
+{"type": "ui8 ", "data": "61", "value": null}
+]

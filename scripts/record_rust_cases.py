@@ -18,6 +18,7 @@ from pathlib import Path
 from sidepulse.battery import BatterySnapshot, program_for_battery
 from sidepulse.led_status import program_for_agent_mode
 from sidepulse.models import AgentMode
+from rust_device_cases import discovery_cases, dot_cases, pro_cases, status_file_cases, temperature_cases
 from rust_program_cases import sequence_cases, socket_cases, update_cases
 from rust_runtime_cases import service_cases, settings_cases
 from sidepulse.origin import (
@@ -36,6 +37,11 @@ PROGRAM_SEQUENCES = CRATES / "sidepulse-core/resources/parity/python-program-seq
 SOCKET_ANSWERS = CRATES / "sidepulse/resources/parity/python-socket-answers.json"
 SETTINGS = CRATES / "sidepulse/resources/parity/python-settings.json"
 SERVICE_STEPS = CRATES / "sidepulse/resources/parity/python-service-steps.json"
+DISCOVERIES = CRATES / "sidepulse/resources/parity/python-discoveries.json"
+DOT_TRANSFERS = CRATES / "sidepulse-device/resources/parity/python-dot-transfers.json"
+PRO_UPLOADS = CRATES / "sidepulse-device/resources/parity/python-pro-uploads.json"
+STATUS_FILES = CRATES / "sidepulse-device/resources/parity/python-status-files.json"
+TEMPERATURES = CRATES / "sidepulse-device/resources/parity/python-temperatures.json"
 ANIMATIONS = Path(__file__).resolve().parents[1] / "src/sidepulse/resources/animations"
 LED_COUNTS = (2, 8)
 CUSTOM_PROGRAMS = (
@@ -128,6 +134,11 @@ RECORDS = {
     SOCKET_ANSWERS: socket_cases,
     SETTINGS: lambda: settings_cases(60),
     SERVICE_STEPS: lambda: service_cases(16),
+    DISCOVERIES: lambda: discovery_cases(60),
+    DOT_TRANSFERS: lambda: dot_cases(60),
+    PRO_UPLOADS: lambda: pro_cases(24),
+    STATUS_FILES: lambda: status_file_cases(40),
+    TEMPERATURES: temperature_cases,
 }
 
 
