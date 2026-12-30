@@ -81,6 +81,13 @@ def osc_pair(rng: random.Random) -> str:
     return f"{key}={value}" if rng.random() > 0.04 else rng.choice((key, "", "?", " ? "))
 
 
+def osc_answer(line: str) -> dict:
+    try:
+        return {"line": line, "status": parse_osc7501(line)}
+    except StatusError as error:
+        return {"line": line, "error": str(error)}
+
+
 def osc_case(seed: int) -> dict:
     rng = random.Random(seed)
     pairs = [osc_pair(rng) for _ in range(rng.randrange(1, 6))]
@@ -91,15 +98,13 @@ def osc_case(seed: int) -> dict:
     if rng.random() < 0.05:
         end = rng.choice(("\n\n", "\r", f"{BELL}{BELL}", f"{BELL}x", f"{ESCAPE}", " "))
     body = ":".join(pairs) if rng.random() > 0.03 else rng.choice(("?", " ? ", "?:state=done", " ?:x", ""))
-    line = f"{start}{body}{end}"
-    try:
-        return {"line": line, "status": parse_osc7501(line)}
-    except StatusError as error:
-        return {"line": line, "error": str(error)}
+    return osc_answer(f"{start}{body}{end}")
 
 
 def osc_cases(count: int) -> list[dict]:
-    return [osc_case(seed) for seed in range(count)]
+    start = f"{ESCAPE}]7501;state=done:other="
+    longest = [osc_answer(start + "x" * (length - len(start))) for length in (4095, 4096, 4097)]
+    return [osc_case(seed) for seed in range(count)] + longest
 
 
 COMMANDS = (
@@ -131,7 +136,7 @@ def hook_lists(rng: random.Random, commands: tuple[str, ...] = COMMANDS, known: 
         nested = {"matcher": "*", "hooks": [command_hook(rng, commands) for _ in range(rng.randrange(3))]}
         return rng.choice((nested, nested, nested, command_hook(rng, commands), command_hook(rng, commands), {}))
 
-    events = rng.sample(known, rng.randrange(5))
+    events = rng.sample(known, rng.randrange(min(5, len(known) + 1)))
     return {event: [entry() for _ in range(rng.randrange(3))] if rng.random() > 0.05 else "text" for event in events}
 
 
@@ -151,7 +156,7 @@ def config_files(rng: random.Random) -> dict[str, str]:
     plugins = ".config/opencode/plugins"
     files = {
         ".codex/config.toml": toml_text(rng), ".claude/settings.json": json.dumps({"hooks": hook_lists(rng)}),
-        ".grok/hooks/sidepulse.json": json.dumps({"hooks": hook_lists(rng)}), ".cursor/hooks.json": json.dumps({"version": 1, "hooks": hook_lists(rng)}),
+        ".grok/hooks/sidepulse.json": json.dumps({"hooks": hook_lists(rng)}), ".cursor/hooks.json": json.dumps({"version": 1, "hooks": hook_lists(rng, COMMANDS, EVENTS[5:8])}),
         ".junie/config.json": json.dumps({"hooks": hook_lists(rng)}), ".gemini/config/hooks.json": json.dumps(grouped),
         f"{plugins}/sidepulse.ts": rng.choice(PLUGINS), f"{plugins}/sidepulse.js": rng.choice(PLUGINS),
     }

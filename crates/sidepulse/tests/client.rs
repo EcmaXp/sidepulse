@@ -91,3 +91,49 @@ fn a_report_over_the_limit_is_not_sent() {
     let error = submit(&report, &[PathBuf::from("/nonexistent")], TIMEOUT).unwrap_err();
     assert_eq!(error.to_string(), "Status message exceeds 65536 bytes");
 }
+
+#[test]
+fn a_service_that_hangs_is_not_replaced_by_the_next_one() {
+    let folder = tempdir().unwrap();
+    let [hanging, next] = ["h", "n"].map(|name| folder.path().join(name));
+    let _hanging = UnixListener::bind(&hanging).unwrap();
+    let listener = UnixListener::bind(&next).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let error = submit(&json!({}), &[hanging, next], TIMEOUT).unwrap_err();
+    assert!(matches!(error, ClientError::Unreachable(_)));
+    assert!(listener.accept().is_err());
+}
+
+#[test]
+fn an_answer_in_parts_and_lines_is_read_to_its_end() {
+    let folder = tempdir().unwrap();
+    let path = folder.path().join("s");
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.read_to_end(&mut Vec::new()).unwrap();
+        stream.write_all(b"{\"ok\":true,\n").unwrap();
+        thread::sleep(Duration::from_millis(50));
+        stream.write_all(b"\"seq\":4}").unwrap();
+    });
+    let reply = submit(&json!({}), &[path], TIMEOUT).unwrap();
+    assert_eq!(reply["seq"], 4);
+    server.join().unwrap();
+}
+
+#[test]
+fn a_reply_without_a_bound_is_refused() {
+    let folder = tempdir().unwrap();
+    for (index, (length, is_read)) in [(1024 * 1024, true), (1024 * 1024 + 1, false)]
+        .into_iter()
+        .enumerate()
+    {
+        let path = folder.path().join(index.to_string());
+        let mut answer = br#"{"ok":true}"#.to_vec();
+        answer.resize(length, b' ');
+        let received = service(&path, answer);
+        let reply = submit(&json!({}), &[path], Duration::from_secs(2));
+        assert_eq!(reply.is_ok(), is_read);
+        received.join().unwrap();
+    }
+}

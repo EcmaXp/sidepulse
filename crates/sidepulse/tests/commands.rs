@@ -197,3 +197,38 @@ fn help_and_version_need_no_service() {
     assert!(output.status.success());
     assert!(text(&output.stdout).contains("doctor"));
 }
+
+#[test]
+fn the_table_is_as_wide_as_the_terminal() {
+    for (columns, width) in [("80", 80), ("90", 90), ("0", 120), ("wide", 120)] {
+        let home = short_home();
+        let received = one_answer(&socket_in(home.path()), STATE);
+        let env = [("COLUMNS", columns)];
+        let output = sidepulse(home.path(), &["status"], &env, b"");
+        received.join().unwrap();
+        let line = text(&output.stdout).lines().nth(2).unwrap().to_owned();
+        assert_eq!(line, "=".repeat(width));
+    }
+}
+
+#[test]
+fn an_interval_is_a_positive_number() {
+    let home = short_home();
+    for interval in ["0", "-1", "nan", "inf", "x"] {
+        let argument = format!("--interval={interval}");
+        let output = sidepulse(home.path(), &["live", &argument], &[], b"");
+        assert_eq!(output.status.code(), Some(2), "{interval}");
+        assert!(text(&output.stderr).contains("positive finite number"));
+    }
+}
+
+#[test]
+fn the_longest_osc_line_fits_with_its_line_end() {
+    let start = "\x1b]7501;state=done:other=";
+    let line = format!("{start}{}\r\n", "x".repeat(4096 - start.len()));
+    let home = short_home();
+    let arguments = ["report", "--scope", "s", "--osc"];
+    let (output, request) = asked(home.path(), &arguments, &line, r#"{"ok":true}"#);
+    assert!(output.status.success());
+    assert_eq!(request["status"], json!({"state": "done"}));
+}

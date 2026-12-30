@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use sidepulse::hook::{HookCall, HookWorld, log_hook};
 use sidepulse::user_files::UserFiles;
 use sidepulse_core::ProcessInfo;
+use tempfile::TempDir;
 
 const HOME: &str = "{home}";
 const REQUEST_ID: &str = "00000000-0000-0000-0000-000000000007";
@@ -77,8 +78,13 @@ fn without_parse_error(rows: &mut Value) {
     }
 }
 
+fn folder_with_a_name_as_long_as_in_python() -> TempDir {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("tmp").rand_bytes(8).tempdir().unwrap()
+}
+
 fn answer_of(case: &Value) -> Value {
-    let folder = tempfile::tempdir().unwrap();
+    let folder = folder_with_a_name_as_long_as_in_python();
     let home = folder.path();
     for (name, text) in case["files"].as_object().unwrap() {
         let path = home.join(name);

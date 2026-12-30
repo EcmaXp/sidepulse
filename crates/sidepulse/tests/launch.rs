@@ -158,6 +158,8 @@ fn a_status_only_asks() {
         });
         assert_eq!(launcher.status(), Ok(expected));
         assert_eq!(lines(&control), [PRINT]);
+        assert_eq!(expected.label() == "running", expected == Outcome::Running);
+        assert!(!expected.label().is_empty());
     }
 }
 

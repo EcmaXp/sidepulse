@@ -224,5 +224,93 @@ def answered(case: dict) -> dict:
         return {"output": output.getvalue(), "rows": without_home(rows_of(home, known), folder), "reports": without_home(reports, folder)}
 
 
+QUESTIONS = (
+    "Anything else you want?", "All good?", "Which ones", "Which one?", "What now?", "Where to?", "When?", "Who is it?", "Why not?", "How so?", "Can you look?",
+    "Could you look?", "Need me to go on", "Should we go on", "Do you want me to go on", "Please choose", "Done! Should I push it", "Done, should i push it",
+    "* Cogitated for 5s\nWhich one?", "recap: should i", "Should I?\n" + "line\n" * 7, "Should I?\n" + "line\n" * 8, "Which:", "Is it?", "커밋을 했을까요?",
+    "커밋을 만들까요? 네.", "왜 멈출까요? 모릅니다.", "추가로 궁금한 점이 있으신가요?", "끝났습니다. 더 도와드릴 일이 있을까요?", "맞습니까?", "Ist das gut?", "~맞나요?~",
+)
+WORDS = ("ask", "question", "waiting", "Waiting for Input", "input", "blocked", "error", "blocked/error", "working", "tool running", "progress",
+         "long-task-progress", "done", "complete", "completed", "idle", "ready", "Idle / Ready", "", "none")
+NOTIFICATIONS = (
+    ("idle_prompt", "done"), ("idle_prompt", "Complete"), ("idle_prompt", "completed "), ("idle_prompt", "hello"), ("other", "done"), ("other", "Task complete."),
+    ("permission_prompt", "x"), ("", "It needs your input"), ("", "needs input"), ("", "waiting for input"), ("", "Approval"), ("", "confirm it"), (None, "Work completed"),
+)
+PAGES = ("https://example.com", "http://u@h", "HTTPS://[::1]:80/x", "https://[]", "https://:80", "https://?x", "ftp://h", "example.com", " https://h ", "https://u@", 5)
+TURNS = (
+    [], [PLAN], [[{"text": PLAN}]], [[{"text": "Here"}, 5, {"text": "<proposed_plan>\nx\n</proposed_plan>"}]], [FENCED_PLAN], [5], ["<proposed_plan>\n \n</proposed_plan>"],
+    ["~~~~\n~~~\n~~~~\n" + PLAN], ["~~~~\n~~~\n" + PLAN],
+)
+
+
+def rollout_row(kind: str, **payload: object) -> dict:
+    return {"type": kind, "payload": payload}
+
+
+def turn_rows(contents: list, *, mode: str = "plan", turn: str = TURN, **fields: object) -> list[dict]:
+    message = {"type": "message", "role": "assistant", "phase": "final_answer"} | fields
+    context = rollout_row("turn_context", turn_id=turn, collaboration_mode={"mode": mode})
+    return [context, *(rollout_row("response_item", **(message | {"content": content})) for content in contents)]
+
+
+def rollouts() -> list[list[dict]]:
+    planned = turn_rows([PLAN])
+    other = {"internal_chat_message_metadata_passthrough": {"turn_id": "x"}}
+    same = {"internal_chat_message_metadata_passthrough": {"turn_id": TURN}}
+    return [
+        *(turn_rows(contents) for contents in TURNS), turn_rows([PLAN], mode="default"), turn_rows([PLAN], turn="x"), turn_rows([PLAN], phase="final"),
+        turn_rows([PLAN], phase="draft"), turn_rows([PLAN], role="user"), turn_rows([PLAN], role="tool"), turn_rows([PLAN], **other), turn_rows([PLAN], **same),
+        turn_rows([PLAN], type="reasoning"), [*planned, rollout_row("event_msg", type="turn_aborted")], [*planned, rollout_row("event_msg", type="task_aborted")],
+        [*planned, rollout_row("event_msg", type="other")], [*planned, rollout_row("response_item", type="message", role="user", content="x")],
+        [*planned, *turn_rows([], turn="x")], [*planned, {"type": "event_msg", "payload": 3}], [planned[0], rollout_row("other", **planned[1]["payload"])],
+        [*planned, *turn_rows(["no plan"])],
+    ]
+
+
+def plain_case(provider: str, name: str, *, env: dict | None = None, files: dict | None = None, **fields: object) -> dict:
+    payload = {"hook_event_name": name, "session_id": SESSION, "cwd": "/repo/demo"} | fields
+    case = {"provider": provider, "event": None, "input": json.dumps(payload, ensure_ascii=False), "env": env or {}, "processes": [], "files": files or {}}
+    return case | answered(case)
+
+
+def plan_cases() -> list[dict]:
+    path = f"{HOME}/{ROLLOUT}"
+    stop = {"turn_id": TURN, "transcript_path": path}
+    texts = ["\n".join(json.dumps(row) for row in rows) for rows in rollouts()]
+    cases = [plain_case("codex", "Stop", files={ROLLOUT: text}, **stop) for text in texts]
+    cases += [plain_case("codex", "Stop", files={ROLLOUT: text}, last_assistant_message=PLAN, **stop) for text in texts[len(TURNS):]]
+    files = {ROLLOUT: texts[0], f"x/{SESSION}.json": texts[1], "memory.jsonl": FILES["memory.jsonl"]}
+    changes = (
+        {"last_assistant_message": PLAN}, {"last_assistant_message": FENCED_PLAN}, {"last_assistant_message": "no"}, {"last_assistant_message": " "},
+        {"last_assistant_message": PLAN, "agent_id": "a"}, {"last_assistant_message": PLAN, "transcript_path": f"{HOME}/x/{SESSION}.json"},
+        {"last_assistant_message": PLAN, "session_id": SESSION[:-1]}, {"last_assistant_message": PLAN, "session_id": SESSION.replace("a", "g")},
+        {"last_assistant_message": PLAN, "turn_id": None}, {"last_assistant_message": PLAN, "hook_event_name": "SubagentStop"},
+    )
+    cases += [plain_case("codex", "Stop", files=files, **(stop | change)) for change in changes]
+    memory = {"transcript_path": f"{HOME}/memory.jsonl"}
+    cases += [plain_case("codex", "Stop", files=files, session_id=session, **memory) for session in ("s-1", "s-2")]
+    header = {"type": "session_meta", "payload": {"id": "s-1", "source": {"internal": "memory_consolidation"}}}
+    headers = (header, header | {"type": "x"}, {"type": "session_meta", "payload": {"id": "s-1", "source": {"internal": "x"}}})
+    return cases + [plain_case("codex", "Stop", files={"memory.jsonl": json.dumps(row)}, session_id="s-1", **memory) for row in headers]
+
+
+def directed_cases() -> list[dict]:
+    cases = [plain_case("claude", "Stop", last_assistant_message=text) for text in (*MESSAGES, *QUESTIONS)]
+    cases += [plain_case("claude", "PreToolUse", tool_name="Bash", sidepulse_status=word) for word in WORDS]
+    cases += [plain_case("claude", "Notification", notification_type=kind, message=text) for kind, text in NOTIFICATIONS]
+    cases += [plain_case(provider, "UserPromptSubmit", prompt=prompt) for provider in ("claude", "codex") for prompt in PROMPTS]
+    for tool in ("mcp__Claude_Browser__navigate", "mcp__Claude_Browser__preview_start", "Bash"):
+        cases += [plain_case("claude", "PreToolUse", tool_name=tool, tool_use_id="c", tool_input={"url": page}) for page in PAGES[:4 if tool == "Bash" else None]]
+    cases += [plain_case("claude", "PermissionRequest", tool_name="AskUserQuestion", tool_input=value, tool_use_id=call)
+              for value in INPUTS for call in ("c", "", None)]
+    for provider, tool in (("claude", "Bash"), ("codex", "request_user_input_async"), ("codex", "x.request_user_input"), ("claude", "request_user_input_async")):
+        cases += [plain_case(provider, "PostToolUse", tool_name=tool, tool_use_id="c", tool_response=value) for value in RESPONSES]
+        cases += [plain_case(provider, "PreToolUse", tool_name=tool, tool_use_id="c", agent_id="agent-1")]
+    names = ("PostToolUseFailure", "PermissionDenied", "StopFailure", "PreCompact", "PostCompact", "SubagentStart", "SubagentStop", "SessionEnd", "Interrupt")
+    cases += [plain_case(provider, name, tool_name="Bash", error_details="broke") for provider in ("claude", "codex", "grok") for name in names]
+    cases += [plain_case(provider, "SessionStart", env=environment) for provider in ("claude", "codex", "grok") for environment in ENVIRONMENTS[2:]]
+    return cases + plan_cases()
+
+
 def hook_cases(count: int) -> list[dict]:
-    return [hook_case(seed) for seed in range(count)]
+    return [hook_case(seed) for seed in range(count)] + directed_cases()
