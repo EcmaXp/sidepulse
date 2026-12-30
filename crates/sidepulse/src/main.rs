@@ -30,6 +30,8 @@ enum Command {
     Doctor(cli::doctor::DoctorArgs),
     #[command(about = "Report the status of a program")]
     Report(cli::report::ReportArgs),
+    #[command(about = "Send an LED program to a device")]
+    Write(cli::write::WriteArgs),
     #[command(about = "Collect the status of agents in the background")]
     Service {
         #[command(subcommand)]
@@ -113,6 +115,7 @@ fn carry_out(command: Command, files: &UserFiles) -> ExitCode {
         Command::Live(arguments) => cli::status::run_live(&arguments, files),
         Command::Doctor(arguments) => cli::doctor::run(&arguments, files),
         Command::Report(arguments) => cli::report::run(&arguments, files),
+        Command::Write(arguments) => cli::write::run(arguments, files),
         Command::Version => {
             cli::say(concat!("sidepulse ", env!("CARGO_PKG_VERSION")));
             ExitCode::SUCCESS

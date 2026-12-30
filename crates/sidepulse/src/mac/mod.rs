@@ -30,7 +30,7 @@ pub struct RealMac {
 impl RealMac {
     pub fn new(device_locks: &Path) -> Self {
         Self {
-            hardware: Arc::new(hardware::ConnectedDevices::new(device_locks)),
+            hardware: connected_hardware(device_locks),
         }
     }
 
@@ -55,6 +55,10 @@ impl RealMac {
             marker: Box::new(marker),
         }
     }
+}
+
+pub fn connected_hardware(device_locks: &Path) -> Arc<dyn Hardware> {
+    Arc::new(hardware::ConnectedDevices::new(device_locks))
 }
 
 pub fn sensors() -> Box<dyn Sensors> {

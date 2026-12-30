@@ -3,6 +3,7 @@ pub mod awake;
 pub mod client;
 pub mod clock;
 pub mod codex_log;
+pub mod delivery;
 pub mod devices;
 pub mod endpoint;
 pub mod files;

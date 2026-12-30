@@ -133,10 +133,16 @@ fn the_real_mac_is_made_in_one_place_and_never_by_a_test() {
     assert_eq!(count_in(&source, "RealMac::new("), once("service.rs"));
     assert_eq!(count_in(&source, "SleepSwitch::real("), once("mac/mod.rs"));
     assert_eq!(count_in(&source, "Command::new("), once("mac/programs.rs"));
+    assert_eq!(
+        count_in(&source, "connected_hardware(&"),
+        once("cli/write.rs")
+    );
     assert_eq!(count_in(&source, "return act("), once("main.rs"));
     let tests = crate_folder.join("tests");
     for word in [
         "RealMac",
+        "mac::connected_hardware",
+        "\"write\"",
         "mac::sensors",
         "--act",
         "service::act",
