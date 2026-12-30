@@ -37,6 +37,14 @@ def display_status_for_mode(mode):
     return 'Idle'
 
 
+def awake_mode(snapshot) -> AgentMode:
+    """Let any session at work hold the Mac awake, whatever the display shows."""
+    working = {AgentMode.WORKING, AgentMode.TOOL_RUNNING, AgentMode.LONG_TASK_PROGRESS}
+    if any(status.mode in working for status in snapshot.statuses):
+        return AgentMode.WORKING
+    return snapshot.aggregate.mode
+
+
 def awake_policy_should_hold(policy: str, *, agents_active: bool) -> bool:
     if policy == SLEEP_PREVENTION_ALWAYS:
         return True
@@ -215,7 +223,7 @@ class DaemonRuntime:
         if self.is_mac:
             # Only the runtime loop mutates sleep controllers, never socket threads.
             self.keep_awake.set_enabled(self.service.keep_awake_enabled)
-            self.sync_keep_awake(self.last_snapshot.aggregate.mode, battery)
+            self.sync_keep_awake(awake_mode(self.last_snapshot), battery)
         if self.is_mac and now >= self.next_lid_poll:
             self.next_lid_poll = now + 1
             try:
