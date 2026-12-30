@@ -15,8 +15,8 @@ Authors of that code, from its history: Peter Kuhar (also as unrelatedlabs),
 Alexander Prendota, Jakub Chrzanowski, Colby, Carl Brugger, mac8005,
 Corey Quinn, ben, and Maxim Kich.
 
-src/sidepulse/_vendor/read2me.py and src/sidepulse/usb_control.py come from
-another source checkout of the makers of SidePulse, named in
+src/sidepulse/_vendor/read2me.py is copied, and src/sidepulse/usb_control.py is
+adapted, from another source checkout of the makers of SidePulse, named in
 src/sidepulse/_vendor/README.md. src/sidepulse/resources/sdled.wasm and the
 archives in firmware/ are theirs and unchanged. Their source is not public.
 

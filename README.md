@@ -6,8 +6,8 @@
 > their repository. [`NOTICE`](NOTICE) names the authors and the commits that
 > this port builds on.
 
-The Rust programs are in [`crates/`](crates/) and run on macOS. They are not
-finished. Everything below describes the Python program, which stays in
+The Rust port is in [`crates/`](crates/) and is for macOS only. It is not
+finished, and there is no program to install yet. Everything below describes the Python program, which stays in
 [`src/`](src/) unchanged except for a few fixes.
 
 `sidepulse` is the command-line and macOS companion project for
