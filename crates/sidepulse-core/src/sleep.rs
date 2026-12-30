@@ -81,7 +81,7 @@ pub fn plan_sleep(inputs: SleepInputs) -> SleepPlan {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MacSleepSnapshot {
     pub sleep_disabled: Option<bool>,
     pub prevent_system_sleep: Option<bool>,

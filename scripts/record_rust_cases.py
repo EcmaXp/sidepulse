@@ -19,6 +19,7 @@ from sidepulse.battery import BatterySnapshot, program_for_battery
 from sidepulse.led_status import program_for_agent_mode
 from sidepulse.models import AgentMode
 from rust_program_cases import sequence_cases, socket_cases, update_cases
+from rust_runtime_cases import service_cases, settings_cases
 from sidepulse.origin import (
     ProcessInfo,
     explicit_origin_from_env,
@@ -33,6 +34,8 @@ BATTERY_PROGRAMS = CRATES / "sidepulse-device/resources/parity/python-battery-pr
 PROGRAM_UPDATES = CRATES / "sidepulse-core/resources/parity/python-program-updates.json"
 PROGRAM_SEQUENCES = CRATES / "sidepulse-core/resources/parity/python-program-sequences.json"
 SOCKET_ANSWERS = CRATES / "sidepulse/resources/parity/python-socket-answers.json"
+SETTINGS = CRATES / "sidepulse/resources/parity/python-settings.json"
+SERVICE_STEPS = CRATES / "sidepulse/resources/parity/python-service-steps.json"
 ANIMATIONS = Path(__file__).resolve().parents[1] / "src/sidepulse/resources/animations"
 LED_COUNTS = (2, 8)
 CUSTOM_PROGRAMS = (
@@ -123,6 +126,8 @@ RECORDS = {
     PROGRAM_UPDATES: update_cases,
     PROGRAM_SEQUENCES: lambda: sequence_cases(56),
     SOCKET_ANSWERS: socket_cases,
+    SETTINGS: lambda: settings_cases(60),
+    SERVICE_STEPS: lambda: service_cases(16),
 }
 
 

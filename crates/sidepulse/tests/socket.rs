@@ -1,30 +1,22 @@
+mod common;
+
 use std::io::{Read, Write};
 use std::net::Shutdown;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use sidepulse::commands::LedWriter;
+use sidepulse::outputs::LedWriter;
 use sidepulse::server::ProgramServer;
 use sidepulse::service::{Service, Signal};
-use sidepulse_core::StatusResult;
 use tempfile::TempDir;
 
-#[derive(Clone, Default)]
-struct RecordedLeds(Arc<Mutex<Vec<(String, String)>>>);
-
-impl LedWriter for RecordedLeds {
-    fn write(&self, program: &str, target: &str) -> StatusResult<String> {
-        let write = (program.to_owned(), target.to_owned());
-        self.0.lock().unwrap().push(write);
-        Ok(target.to_owned())
-    }
-}
+use common::{RecordedLeds, outputs};
 
 struct Running {
     server: Option<ProgramServer>,
@@ -39,7 +31,7 @@ fn running() -> Running {
     let folder = tempfile::tempdir().unwrap();
     let socket = folder.path().join("private/s.sock");
     let leds = RecordedLeds::default();
-    let (service, signals) = Service::new("observer-1", 3600.0, leds.clone());
+    let (service, signals) = Service::new("observer-1", outputs(leds.clone()));
     let server = ProgramServer::start(&socket, Arc::clone(&service)).unwrap();
     Running {
         server: Some(server),
@@ -202,12 +194,12 @@ fn a_fifth_client_hears_that_the_service_is_busy() {
 fn a_slow_led_does_not_hold_up_a_question_about_the_state() {
     struct SlowLeds;
     impl LedWriter for SlowLeds {
-        fn write(&self, _program: &str, target: &str) -> StatusResult<String> {
+        fn write(&mut self, _program: &str, target: &str) -> Result<String, String> {
             thread::sleep(Duration::from_secs(2));
             Ok(target.to_owned())
         }
     }
-    let (service, _signals) = Service::new("observer-1", 3600.0, SlowLeds);
+    let (service, _signals) = Service::new("observer-1", outputs(SlowLeds));
     thread::scope(|scope| {
         let write = br#"{"v":1,"type":"write_led","program":"off","target":"t"}"#;
         let slow = scope.spawn(|| service.answer(write));
@@ -256,7 +248,7 @@ fn an_abandoned_socket_is_replaced_and_a_file_is_not() {
     let folder = tempfile::tempdir().unwrap();
     let socket = folder.path().join("s.sock");
     drop(UnixListener::bind(&socket).unwrap());
-    let (service, _signals) = Service::new("observer-1", 3600.0, RecordedLeds::default());
+    let (service, _signals) = Service::new("observer-1", outputs(RecordedLeds::default()));
     let server = ProgramServer::start(&socket, Arc::clone(&service)).unwrap();
     assert_eq!(ask(&socket, &report("new"))["ok"], true);
     drop(server);

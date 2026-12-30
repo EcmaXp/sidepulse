@@ -102,7 +102,7 @@ pub fn program_for_style(
         if program.is_empty() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "custom animation is empty",
+                "Custom agent animation is empty.",
             ));
         }
         program

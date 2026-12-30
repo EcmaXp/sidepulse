@@ -10,9 +10,10 @@ use sidepulse_core::{ProgramState, StatusError, StatusResult};
 
 use crate::clock;
 use crate::codex_log;
-use crate::commands::{LedWriter, NoLeds, OutputCommands};
 use crate::endpoint::check_observer_socket;
+use crate::outputs::{LedWriter, Outputs, SettingsStore};
 use crate::server::{ProgramServer, refusal};
+use crate::settings::{DeviceSetting, Settings};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -24,22 +25,18 @@ pub enum Signal {
 
 pub struct Service {
     state: Mutex<ProgramState>,
-    commands: OutputCommands,
-    session_timeout_seconds: f64,
+    outputs: Arc<Outputs>,
+    runtime_view: Mutex<Value>,
     signals: Sender<Signal>,
 }
 
 impl Service {
-    pub fn new(
-        publisher: &str,
-        session_timeout_seconds: f64,
-        writer: impl LedWriter + 'static,
-    ) -> (Arc<Self>, Receiver<Signal>) {
+    pub fn new(publisher: &str, outputs: Arc<Outputs>) -> (Arc<Self>, Receiver<Signal>) {
         let (signals, received) = channel();
         let service = Self {
             state: Mutex::new(ProgramState::new(publisher)),
-            commands: OutputCommands::new(writer),
-            session_timeout_seconds,
+            outputs,
+            runtime_view: Mutex::new(json!({})),
             signals,
         };
         (Arc::new(service), received)
@@ -62,15 +59,15 @@ impl Service {
         }
         match report["type"].as_str() {
             Some("get_state") => self.describe(&report),
-            Some(kind) if OutputCommands::is_command(kind) => {
-                let reply = self.commands.handle(&report)?;
+            Some(kind) if Outputs::is_command(kind) => {
+                let reply = self.outputs.handle(&report, clock::now())?;
                 if kind == "service_stop" {
                     let _ = self.signals.send(Signal::Stop);
                 }
                 Ok(reply)
             }
             _ => {
-                let ack = self.state().submit(&report, clock::now())?;
+                let ack = self.state().submit(&report, clock::moment())?;
                 let _ = self.signals.send(Signal::Changed);
                 Ok(ack.to_json())
             }
@@ -81,9 +78,10 @@ impl Service {
         if request["v"].as_u64() != Some(1) {
             return Err(StatusError::new("Unsupported protocol version"));
         }
+        let timeout = self.outputs.settings().session_timeout_seconds;
         let (publisher, snapshot) = {
             let state = self.state();
-            let snapshot = state.snapshot(Utc::now(), self.session_timeout_seconds);
+            let snapshot = state.snapshot(Utc::now(), timeout);
             (state.publisher().to_owned(), snapshot)
         };
         let mut reply = json!({
@@ -91,22 +89,26 @@ impl Service {
             "publisher": publisher,
             "snapshot": snapshot.to_json(),
         });
-        for (key, value) in self.commands.info() {
-            reply[key] = value;
+        if let Value::Object(info) = self.outputs.info() {
+            for (key, value) in info {
+                reply[key] = value;
+            }
         }
+        let view = self.runtime_view.lock();
+        reply["runtime"] = view.unwrap_or_else(PoisonError::into_inner).clone();
         Ok(reply)
     }
 
     fn check_waits(&self, codex_home: &Path) {
         let pending = {
             let mut state = self.state();
-            state.check_tool_waits(clock::now().monotonic);
+            state.check_tool_waits(clock::moment().monotonic);
             state.pending_approvals()
         };
         for (approval, is_approved) in codex_log::decisions(codex_home, &pending) {
             let resolved = self
                 .state()
-                .resolve_approval(&approval, is_approved, clock::now());
+                .resolve_approval(&approval, is_approved, clock::moment());
             if let Err(error) = resolved {
                 eprintln!("sidepulse service: approval was not resolved: {error}");
             }
@@ -134,6 +136,26 @@ impl Service {
     }
 }
 
+struct NoLeds;
+
+impl LedWriter for NoLeds {
+    fn write(&mut self, _program: &str, _target: &str) -> Result<String, String> {
+        Err("This service only observes and writes no LED".into())
+    }
+}
+
+struct FixedSettings(Arc<Settings>);
+
+impl SettingsStore for FixedSettings {
+    fn load(&self) -> Arc<Settings> {
+        Arc::clone(&self.0)
+    }
+
+    fn save_devices(&self, _devices: &[DeviceSetting]) -> Result<(), String> {
+        Err("This service only observes and saves no settings".into())
+    }
+}
+
 pub struct Observation {
     pub socket: PathBuf,
     pub publisher: String,
@@ -143,8 +165,11 @@ pub struct Observation {
 
 pub fn observe(options: &Observation) -> io::Result<()> {
     check_observer_socket(&options.socket)?;
-    let (service, signals) =
-        Service::new(&options.publisher, options.session_timeout_seconds, NoLeds);
+    let document = json!({"session_timeout_seconds": options.session_timeout_seconds});
+    let settings = Settings::parse(&document, Path::new("/nonexistent"));
+    let store = Arc::new(FixedSettings(Arc::new(settings)));
+    let outputs = Arc::new(Outputs::new(Box::new(NoLeds), store));
+    let (service, signals) = Service::new(&options.publisher, outputs);
     let stop = service.signals.clone();
     ctrlc::set_handler(move || {
         let _ = stop.send(Signal::Stop);

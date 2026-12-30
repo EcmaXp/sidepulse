@@ -1,11 +1,13 @@
 use std::path::{Component, Path};
 
+use crate::casefolded;
+
 fn collapsed(text: &str) -> String {
-    text.replace(['_', '-'], " ")
+    casefolded(text)
+        .replace(['_', '-'], " ")
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
-        .to_lowercase()
 }
 
 pub fn truncate_text(text: &str, max_chars: usize) -> String {
@@ -98,6 +100,10 @@ mod tests {
         assert_eq!(
             display_name(Some("app"), Some("Fix it"), "12345678", ""),
             "app: Fix it (12345678)"
+        );
+        assert_eq!(
+            display_name(Some("Straße"), Some("STRASSE"), "", ""),
+            "STRASSE"
         );
         assert_eq!(display_name(None, None, "12345678", "fallback"), "fallback");
     }

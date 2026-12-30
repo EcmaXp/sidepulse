@@ -1,5 +1,7 @@
+mod common;
+
+use common::{RecordedLeds, outputs};
 use serde_json::json;
-use sidepulse::commands::NoLeds;
 use sidepulse::service::Service;
 
 struct Numbers(u64);
@@ -32,7 +34,7 @@ fn damaged(body: &[u8], numbers: &mut Numbers) -> Vec<u8> {
 
 #[test]
 fn damaged_requests_are_always_answered() {
-    let (service, _signals) = Service::new("observer-1", 3600.0, NoLeds);
+    let (service, _signals) = Service::new("observer-1", outputs(RecordedLeds::default()));
     let bodies = [
         json!({
             "v": 1, "type": "program_status", "scope": "s", "request_id": "r",

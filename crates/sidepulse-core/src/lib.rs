@@ -31,7 +31,7 @@ pub use program_update::{
 
 pub use setup::{DiagnosticFormat, DiagnosticsStatus, HookSetupStatus, ProviderHookStatus};
 
-pub use text::{python_lines, python_round, python_time};
+pub use text::{casefolded, python_lines, python_round, python_time};
 
 pub use audit::{AUDIT_COLUMNS, export_status_audit, status_audit_record};
 pub use model::{AgentMode, AgentStatus, AggregateStatus, HookEvent, MonitorSnapshot};

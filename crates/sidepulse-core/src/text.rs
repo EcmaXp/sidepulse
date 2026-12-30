@@ -13,6 +13,10 @@ pub fn python_round(value: f64, digits: usize) -> f64 {
     format!("{value:.digits$}").parse().unwrap_or(value)
 }
 
+pub fn casefolded(text: &str) -> String {
+    text.to_lowercase().replace('ß', "ss")
+}
+
 fn is_line_break(ch: char) -> bool {
     matches!(
         ch,
