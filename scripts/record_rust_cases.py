@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
+from contextlib import chdir
 from dataclasses import asdict
 from itertools import product
 from pathlib import Path
@@ -133,6 +135,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     check = parser.parse_args().check
+    with tempfile.TemporaryDirectory() as empty_folder, chdir(empty_folder):
+        return record_all(check=check)
+
+
+def record_all(*, check: bool) -> int:
     changed = 0
     for path, record in RECORDS.items():
         name = path.relative_to(CRATES)

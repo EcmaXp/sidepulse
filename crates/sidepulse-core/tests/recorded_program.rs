@@ -103,6 +103,8 @@ fn sequences_of_reports_end_in_the_same_state_as_in_python() {
         "python-program-sequences.json",
         include_str!("../resources/parity/python-program-sequences.json"),
     );
+    let empty_folder = tempfile::tempdir().unwrap();
+    std::env::set_current_dir(empty_folder.path()).unwrap();
     let failures: Vec<_> = cases
         .iter()
         .enumerate()
