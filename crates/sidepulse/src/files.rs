@@ -210,6 +210,7 @@ fn merged_devices(known: &Value, devices: &[DeviceSetting]) -> Value {
 pub struct SettingsFile {
     path: PathBuf,
     last_good: Mutex<Arc<Settings>>,
+    writing: Mutex<()>,
 }
 
 impl SettingsFile {
@@ -218,7 +219,47 @@ impl SettingsFile {
         Self {
             path,
             last_good: Mutex::new(Arc::new(defaults)),
+            writing: Mutex::default(),
         }
+    }
+
+    pub fn document(&self) -> Option<Value> {
+        self.read().ok().map(Value::Object)
+    }
+
+    pub fn parsed(&self, document: &Value) -> Settings {
+        Settings::parse(document, &self.path.with_file_name("animations"))
+    }
+
+    pub fn change(&self, change: impl FnOnce(&mut Map<String, Value>)) -> io::Result<()> {
+        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = self.read()?;
+        let mut document = before.clone();
+        change(&mut document);
+        let exists = self.path.exists();
+        if exists && document == before {
+            return Ok(());
+        }
+        if !exists {
+            if let Some(folder) = self.path.parent() {
+                fs::create_dir_all(folder)?;
+            }
+            File::create_new(&self.path)?;
+        }
+        self.save(&document)
+    }
+
+    pub fn change_devices(
+        &self,
+        change: impl FnOnce(&Settings) -> Option<Vec<DeviceSetting>>,
+    ) -> io::Result<()> {
+        self.change(|document| {
+            let settings = self.parsed(&Value::Object(document.clone()));
+            if let Some(devices) = change(&settings) {
+                let known = document.remove("devices").unwrap_or_default();
+                document.insert("devices".into(), merged_devices(&known, &devices));
+            }
+        })
     }
 
     fn read(&self) -> io::Result<Map<String, Value>> {
@@ -266,9 +307,7 @@ impl SettingsStore for SettingsFile {
     }
 
     fn save_devices(&self, devices: &[DeviceSetting]) -> Result<(), String> {
-        let mut document = self.read().map_err(|error| error.to_string())?;
-        let known = document.remove("devices").unwrap_or_default();
-        document.insert("devices".into(), merged_devices(&known, devices));
-        self.save(&document).map_err(|error| error.to_string())
+        self.change_devices(|_| Some(devices.to_vec()))
+            .map_err(|error| error.to_string())
     }
 }

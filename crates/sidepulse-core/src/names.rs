@@ -2,7 +2,7 @@ use std::path::{Component, Path};
 
 use crate::casefolded;
 
-fn collapsed(text: &str) -> String {
+pub fn collapsed(text: &str) -> String {
     casefolded(text)
         .replace(['_', '-'], " ")
         .split_whitespace()

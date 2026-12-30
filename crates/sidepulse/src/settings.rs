@@ -37,7 +37,7 @@ impl LedDisplay {
         })
     }
 
-    fn key(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
             Self::Agent => "agent",
             Self::Battery => "battery",

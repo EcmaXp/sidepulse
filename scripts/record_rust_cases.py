@@ -21,6 +21,7 @@ from sidepulse.models import AgentMode
 from rust_cli_cases import config_cases, osc_cases, view_cases
 from rust_device_cases import discovery_cases, dot_cases, pro_cases, pro_status_cases, status_file_cases, temperature_cases
 from rust_hook_cases import hook_cases
+from rust_menu_cases import menu_cases, state_cases
 from rust_program_cases import sequence_cases, socket_cases, update_cases
 from rust_runtime_cases import service_cases, settings_cases
 from sidepulse.origin import (
@@ -43,6 +44,8 @@ HOOKS = CRATES / "sidepulse/resources/parity/python-hooks.json"
 STATUS_VIEWS = CRATES / "sidepulse/resources/parity/python-status-views.json"
 OSC_LINES = CRATES / "sidepulse/resources/parity/python-osc-lines.json"
 AGENT_CONFIGS = CRATES / "sidepulse/resources/parity/python-agent-configs.json"
+MENUS = CRATES / "sidepulse/resources/parity/python-menus.json"
+MENU_STATES = CRATES / "sidepulse/resources/parity/python-menu-states.json"
 DISCOVERIES = CRATES / "sidepulse/resources/parity/python-discoveries.json"
 DOT_TRANSFERS = CRATES / "sidepulse-device/resources/parity/python-dot-transfers.json"
 PRO_UPLOADS = CRATES / "sidepulse-device/resources/parity/python-pro-uploads.json"
@@ -145,6 +148,8 @@ RECORDS = {
     STATUS_VIEWS: lambda: view_cases(60),
     OSC_LINES: lambda: osc_cases(300),
     AGENT_CONFIGS: lambda: config_cases(80),
+    MENUS: lambda: menu_cases(0, 60),
+    MENU_STATES: lambda: state_cases(20),
     DISCOVERIES: lambda: discovery_cases(60),
     DOT_TRANSFERS: lambda: dot_cases(60),
     PRO_UPLOADS: lambda: pro_cases(24),

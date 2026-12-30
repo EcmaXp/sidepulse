@@ -21,7 +21,7 @@ mod program_snapshot;
 mod program_state;
 mod program_update;
 
-pub use names::{display_name, project_name, truncate_text};
+pub use names::{collapsed, display_name, project_name, truncate_text};
 pub use program_state::{Ack, Moment, PendingApproval, ProgramState};
 pub use program_update::{
     Context, MAX_BYTES, State, Status, StatusError, StatusResult, Update, hook_scope,
@@ -41,8 +41,9 @@ pub use hook::{
 };
 pub use model::{AgentMode, AgentStatus, AggregateStatus, HookEvent, MonitorSnapshot};
 pub use origin::{
-    AgentOrigin, ProcessInfo, detect_origin, is_junie_process, origin_from_environment,
-    origin_from_processes, origin_from_terminal_environment, origin_label_from_payload,
+    AgentOrigin, ProcessInfo, detect_origin, is_junie_process, jetbrains_bundle,
+    origin_from_environment, origin_from_processes, origin_from_terminal_environment,
+    origin_label_from_payload, provider_label,
 };
 pub use protocol::{
     AgentAnimationState, AgentListSettingsPatch, AnimationChoice, BatterySettingsPatch,

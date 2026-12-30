@@ -143,28 +143,40 @@ pub fn origin_from_environment(
     let place = jetbrains_ide(&bundle).unwrap_or("JetBrains terminal");
     Some(AgentOrigin {
         kind: format!("{provider}_cli"),
-        label: format!("{} CLI in {place}", provider_label(provider)),
+        label: jetbrains_terminal_label(provider, place),
         source: source.into(),
         confidence: "inferred".into(),
     })
 }
 
+const JETBRAINS_IDES: [(&str, &str); 12] = [
+    ("com.jetbrains.intellij", "IntelliJ IDEA"),
+    ("com.jetbrains.pycharm", "PyCharm"),
+    ("com.jetbrains.webstorm", "WebStorm"),
+    ("com.jetbrains.goland", "GoLand"),
+    ("com.jetbrains.phpstorm", "PhpStorm"),
+    ("com.jetbrains.rider", "Rider"),
+    ("com.jetbrains.clion", "CLion"),
+    ("com.jetbrains.rubymine", "RubyMine"),
+    ("com.jetbrains.datagrip", "DataGrip"),
+    ("com.google.android.studio", "Android Studio"),
+    ("com.jetbrains.intellij.ce", "IntelliJ IDEA Community"),
+    ("com.jetbrains.pycharm.ce", "PyCharm Community"),
+];
+
 fn jetbrains_ide(bundle: &str) -> Option<&'static str> {
-    Some(match bundle {
-        "com.jetbrains.intellij" => "IntelliJ IDEA",
-        "com.jetbrains.pycharm" => "PyCharm",
-        "com.jetbrains.webstorm" => "WebStorm",
-        "com.jetbrains.goland" => "GoLand",
-        "com.jetbrains.phpstorm" => "PhpStorm",
-        "com.jetbrains.rider" => "Rider",
-        "com.jetbrains.clion" => "CLion",
-        "com.jetbrains.rubymine" => "RubyMine",
-        "com.jetbrains.datagrip" => "DataGrip",
-        "com.google.android.studio" => "Android Studio",
-        "com.jetbrains.intellij.ce" => "IntelliJ IDEA Community",
-        "com.jetbrains.pycharm.ce" => "PyCharm Community",
-        _ => return None,
-    })
+    let ide = JETBRAINS_IDES.iter().find(|(known, _)| *known == bundle);
+    ide.map(|(_, name)| *name)
+}
+
+fn jetbrains_terminal_label(provider: &str, place: &str) -> String {
+    format!("{} CLI in {place}", provider_label(provider))
+}
+
+pub fn jetbrains_bundle(provider: &str, origin: &str) -> Option<&'static str> {
+    let is_origin = |name: &str| jetbrains_terminal_label(provider, name) == origin;
+    let ide = JETBRAINS_IDES.iter().find(|(_, name)| is_origin(name));
+    ide.map(|(bundle, _)| *bundle)
 }
 
 pub fn detect_origin(
@@ -349,7 +361,7 @@ fn normalize_kind(value: &str) -> String {
     }
 }
 
-pub(crate) fn provider_label(provider: &str) -> String {
+pub fn provider_label(provider: &str) -> String {
     if provider == "opencode" {
         return provider.to_owned();
     }
