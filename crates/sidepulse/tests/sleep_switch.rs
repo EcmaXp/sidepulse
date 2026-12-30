@@ -1,11 +1,13 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use sidepulse::awake::{ChangeError, SleepSetting};
+use sidepulse::awake::{ChangeError, ClosedLidAwake, Marker, Owner, SleepSetting};
 use sidepulse::mac::switch::{PowerPrograms, Request, Running, SleepSwitch};
+use sidepulse_core::AwakePolicy;
 
 #[derive(Default)]
 struct Computer {
+    is_without_helper: bool,
     now: Duration,
     value: Option<bool>,
     started: Vec<Request>,
@@ -36,7 +38,7 @@ impl PowerPrograms for Shared {
     }
 
     fn is_helper_installed(&mut self) -> bool {
-        true
+        !self.0.lock().unwrap().is_without_helper
     }
 
     fn is_sleep_disabled(&mut self) -> Option<bool> {
@@ -168,4 +170,66 @@ fn a_display_request_that_hangs_is_not_repeated() {
     assert_eq!(computer.0.lock().unwrap().started, [Request::SleepDisplay]);
     computer.0.lock().unwrap().ends_at = ms(0);
     assert_eq!(switch.sleep_display(), Ok(()));
+}
+
+#[derive(Default)]
+struct Note(bool);
+
+impl Marker for Note {
+    fn is_set(&mut self) -> bool {
+        self.0
+    }
+
+    fn set(&mut self) -> Result<(), String> {
+        self.0 = true;
+        Ok(())
+    }
+
+    fn clear(&mut self) -> Result<(), String> {
+        self.0 = false;
+        Ok(())
+    }
+}
+
+#[test]
+fn the_owner_of_the_setting_works_through_the_switch() {
+    let (computer, switch) = switch(Computer {
+        value: Some(false),
+        ends_at: ms(0),
+        applies_at: ms(100),
+        ..Computer::default()
+    });
+    let mut lid = ClosedLidAwake::new(Box::new(switch), Box::<Note>::default());
+    lid.update(AwakePolicy::Always, false, Duration::ZERO);
+    assert_eq!(lid.owner(), Owner::Us);
+
+    {
+        let mut computer = computer.0.lock().unwrap();
+        computer.result = Some("no".into());
+    }
+    let before = computer.0.lock().unwrap().now;
+    assert!(lid.close().is_err());
+    let computer = computer.0.lock().unwrap();
+    assert_eq!(computer.now, before + Duration::from_secs(6));
+    assert_eq!(computer.started[0], Request::DisableSleep);
+    assert!(
+        computer.started[1..]
+            .iter()
+            .all(|request| *request == Request::AllowSleep)
+    );
+}
+
+#[test]
+fn a_value_that_is_already_on_or_a_missing_helper_starts_no_program() {
+    for (value, is_without_helper) in [(true, false), (false, true)] {
+        let (computer, switch) = switch(Computer {
+            value: Some(value),
+            is_without_helper,
+            ..Computer::default()
+        });
+        let mut lid = ClosedLidAwake::new(Box::new(switch), Box::<Note>::default());
+        lid.update(AwakePolicy::Always, false, Duration::ZERO);
+        assert_ne!(lid.owner(), Owner::Us);
+        assert!(computer.0.lock().unwrap().started.is_empty());
+    }
 }

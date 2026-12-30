@@ -159,7 +159,8 @@ class FakePro(read2me.Channel):
         self.waits = rng.choice((0, 1, 4))
         self.symbols = rng.choice((0, 5, 2**32 - 3))
         self.capacity = rng.choice((512, 512, 262144, 100))
-        self.state, self.error, self.ident, self.total, self.received, self.crc = 0, 0, rng.randrange(3), 0, 0, 0
+        self.state, self.error, self.ident, self.crc = 0, 0, rng.randrange(3), 0
+        self.total = self.received = rng.choice((0, 40, 512))
         self.pending: list[int] = []
         self.sent: list[int] = []
         self.blocks: list[str] = []
@@ -238,6 +239,33 @@ def pro_cases(count: int) -> list[dict]:
                       "sent": len(pro.sent), "sent_sha256": hashlib.sha256(bytes(pro.sent)).hexdigest(),
                       "is_written": is_written})
     return cases
+
+
+def pro_status_case(rng: random.Random) -> dict:
+    data = bytearray(rng.choice((b"READ2ME1",) * 9 + (b"READ2ME2",)))
+    data += bytes((rng.choice((1,) * 9 + (2,)), rng.randrange(6), rng.randrange(10), rng.randrange(5)))
+    data += bytes(rng.randrange(256) for _ in range(46))
+    data += bytes((rng.choice((0, 1, 1, 2)), rng.randrange(3), rng.randrange(3), 0))
+    data += struct.pack(">H", read2me.crc16(bytes(data)))
+    if rng.random() < 0.1:
+        data[rng.randrange(64)] ^= 1
+    text = data.hex()
+    if rng.random() < 0.1:
+        text = text.upper()
+    start = rng.choice(("<!--READ2ME1:",) * 9 + ("<!--READ2ME2:",))
+    end = rng.choice(("-->\n",) * 9 + ("--> ",))
+    block = (bytes(256) + start.encode() + text.encode() + end.encode()).ljust(rng.choice((512,) * 9 + (511,)), b"\0")
+    try:
+        status = read2me.decode_status(block)
+    except ValueError:
+        return {"block": block[256:].decode().rstrip("\0"), "length": len(block), "status": None}
+    names = ("target", "transfer_id", "total", "received", "symbols", "capacity", "payload_crc16", "read_requests")
+    numbers = [read2me.STATES.index(status["state"]), read2me.ERRORS.index(status["error"]), *(status[name] for name in names)]
+    return {"block": block[256:].decode().rstrip("\0"), "length": len(block), "status": numbers}
+
+
+def pro_status_cases(count: int) -> list[dict]:
+    return [pro_status_case(random.Random(seed)) for seed in range(count)]
 
 
 def random_status(rng: random.Random) -> str:

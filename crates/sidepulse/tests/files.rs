@@ -48,7 +48,9 @@ fn a_long_history_keeps_its_newest_whole_rows() {
     let mut journal = JournalFile::with_limits(path.clone(), 200, 100);
     for number in 0..50 {
         journal.record(&json!({"number": number})).unwrap();
-        assert!(fs::metadata(&path).unwrap().len() <= 200);
+        let size = fs::metadata(&path).unwrap().len();
+        assert!(size <= 200);
+        assert!(number < 6 || size >= 80);
     }
     let rows: Vec<Value> = fs::read_to_string(&path)
         .unwrap()
@@ -201,4 +203,23 @@ fn a_device_that_another_program_uses_is_given_up_after_a_while() {
     assert!(started.elapsed() >= Duration::from_secs(2));
     drop(first);
     assert!(lock_device(home.path(), root).is_ok());
+}
+
+#[test]
+fn settings_that_cannot_be_opened_keep_the_old_values_and_missing_ones_do_not() {
+    let home = tempdir().unwrap();
+    let path = home.path().join("settings.json");
+    let store = SettingsFile::new(path.clone());
+    let default = battery_threshold(&store);
+    fs::write(
+        &path,
+        r#"{"sleep_prevention": {"min_battery_percent": 55}}"#,
+    )
+    .unwrap();
+    assert_eq!(battery_threshold(&store), 55.0);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    assert_eq!(battery_threshold(&store), 55.0);
+    assert!(store.save_devices(&[]).is_err());
+    fs::remove_file(&path).unwrap();
+    assert_eq!(battery_threshold(&store), default);
 }

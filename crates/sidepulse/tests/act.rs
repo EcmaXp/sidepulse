@@ -148,6 +148,7 @@ fn the_files_are_where_python_keeps_them() {
     let config = Path::new("/h/.config/sidepulse/agent-monitor");
     assert_eq!(home.socket(), state.join("program-status.sock"));
     assert_eq!(home.history(), state.join("status-history.jsonl"));
+    assert_eq!(home.sleep_marker(), state.join("rust-disablesleep"));
     assert_eq!(home.settings(), config.join("settings.json"));
     assert_eq!(
         home.device_locks(),
@@ -178,6 +179,8 @@ fn the_publisher_keeps_its_name() {
     let files = files(&[("HOME", home.path().to_str().unwrap())]).unwrap();
     let id = files.publisher().unwrap();
     assert_eq!(id.len(), 36);
+    assert_eq!(&id[14..15], "4");
+    assert!("89ab".contains(&id[19..20]));
     assert_eq!(files.publisher().unwrap(), id);
     let path = home
         .path()

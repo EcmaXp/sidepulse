@@ -261,3 +261,37 @@ pub fn write_program(
         .upload(program, transfer_id)
         .map_err(WriteError::Uncertain)
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    #[test]
+    fn a_status_block_is_read_as_in_python() {
+        let recorded = include_str!("../resources/parity/python-pro-statuses.json");
+        let cases: Vec<Value> = serde_json::from_str(recorded).unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let mut block = vec![0; ENVELOPE_START];
+            block.extend(case["block"].as_str().unwrap().bytes());
+            block.resize(case["length"].as_u64().unwrap() as usize, 0);
+            let status = decode_status(&block).ok().map(|status| {
+                json!([
+                    status.state,
+                    status.error,
+                    status.target,
+                    status.transfer_id,
+                    status.total,
+                    status.received,
+                    status.symbols,
+                    status.capacity,
+                    status.payload_crc,
+                    status.read_requests,
+                ])
+            });
+            assert_eq!(case["status"], status.unwrap_or(Value::Null), "{case}");
+        }
+    }
+}
