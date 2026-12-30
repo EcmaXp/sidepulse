@@ -1,3 +1,4 @@
+use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 
 pub(super) struct Program(Child);
@@ -34,4 +35,10 @@ fn spawned(mut command: Command) -> Result<Program, String> {
 
 pub(super) fn start(line: &[impl AsRef<str>]) -> Result<Program, String> {
     spawned(command(line)?)
+}
+
+pub(super) fn start_beyond_ctrl_c(line: &[impl AsRef<str>]) -> Result<Program, String> {
+    let mut command = command(line)?;
+    command.process_group(0);
+    spawned(command)
 }

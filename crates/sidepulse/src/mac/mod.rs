@@ -1,6 +1,7 @@
 mod assertion;
 mod events;
 mod hardware;
+mod launch;
 mod processes;
 mod programs;
 mod registry;
@@ -13,11 +14,12 @@ mod uncached;
 pub use processes::ancestry_of_this_process;
 pub use terminal::terminal_columns;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::devices::{Finder, Hardware, Leds};
 use crate::files::{JournalFile, MarkerFile};
+use crate::launch::LaunchControl;
 use crate::log::say;
 use crate::outputs::LedWriter;
 use crate::runtime::{Mac, Sensors};
@@ -55,6 +57,10 @@ impl RealMac {
             marker: Box::new(marker),
         }
     }
+}
+
+pub fn launch_control(sockets: Vec<PathBuf>) -> Box<dyn LaunchControl> {
+    Box::new(launch::RealLaunchControl::new(sockets))
 }
 
 pub fn connected_hardware(device_locks: &Path) -> Arc<dyn Hardware> {

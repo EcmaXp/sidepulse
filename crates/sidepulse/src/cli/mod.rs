@@ -1,6 +1,7 @@
 pub mod doctor;
 pub mod hook_log;
 pub mod report;
+pub mod service;
 pub mod status;
 pub mod write;
 

@@ -10,6 +10,7 @@ pub mod files;
 pub mod herdr;
 pub mod history;
 pub mod hook;
+pub mod launch;
 pub mod log;
 #[cfg(target_os = "macos")]
 pub mod mac;

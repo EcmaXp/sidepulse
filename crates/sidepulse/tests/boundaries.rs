@@ -134,6 +134,24 @@ fn the_real_mac_is_made_in_one_place_and_never_by_a_test() {
     assert_eq!(count_in(&source, "SleepSwitch::real("), once("mac/mod.rs"));
     assert_eq!(count_in(&source, "Command::new("), once("mac/programs.rs"));
     assert_eq!(
+        count_in(&source, "programs::start"),
+        BTreeMap::from([
+            ("mac/launch.rs".to_owned(), 1),
+            ("mac/switch.rs".to_owned(), 1),
+        ])
+    );
+    assert_eq!(
+        count_in(&source, "RealLaunchControl::new("),
+        once("mac/mod.rs")
+    );
+    assert_eq!(
+        count_in(&source, "launch_control("),
+        BTreeMap::from([
+            ("cli/service.rs".to_owned(), 1),
+            ("mac/mod.rs".to_owned(), 1),
+        ])
+    );
+    assert_eq!(
         count_in(&source, "connected_hardware(&"),
         once("cli/write.rs")
     );
@@ -141,7 +159,11 @@ fn the_real_mac_is_made_in_one_place_and_never_by_a_test() {
     let tests = crate_folder.join("tests");
     for word in [
         "RealMac",
+        "mac::launch_control",
         "mac::connected_hardware",
+        "\"stop\"",
+        "\"restart\"",
+        "\"start\"",
         "\"write\"",
         "mac::sensors",
         "--act",

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
+use cli::service::{EndArgs, Order};
 use sidepulse::service::{Observation, act, observe, rehearse};
 use sidepulse::user_files::UserFiles;
 
@@ -35,7 +36,7 @@ enum Command {
     #[command(about = "Collect the status of agents in the background")]
     Service {
         #[command(subcommand)]
-        action: ServiceAction,
+        action: Option<ServiceAction>,
     },
     #[command(about = "Print the version")]
     Version,
@@ -45,6 +46,14 @@ enum Command {
 enum ServiceAction {
     #[command(about = "Run in the foreground")]
     Run(RunArgs),
+    #[command(about = "Say whether launchd runs the service")]
+    Status,
+    #[command(about = "Let launchd start the service")]
+    Start,
+    #[command(about = "Let launchd end the service: this Mac may sleep then")]
+    Stop(EndArgs),
+    #[command(about = "End the service and start it again: this Mac may sleep in between")]
+    Restart(EndArgs),
 }
 
 #[derive(Args)]
@@ -110,20 +119,26 @@ fn run_service(run: RunArgs) -> ExitCode {
 }
 
 fn carry_out(command: Command, files: &UserFiles) -> ExitCode {
-    match command {
-        Command::Status(arguments) => cli::status::run(&arguments, files),
-        Command::Live(arguments) => cli::status::run_live(&arguments, files),
-        Command::Doctor(arguments) => cli::doctor::run(&arguments, files),
-        Command::Report(arguments) => cli::report::run(&arguments, files),
-        Command::Write(arguments) => cli::write::run(arguments, files),
+    let action = match command {
+        Command::Status(arguments) => return cli::status::run(&arguments, files),
+        Command::Live(arguments) => return cli::status::run_live(&arguments, files),
+        Command::Doctor(arguments) => return cli::doctor::run(&arguments, files),
+        Command::Report(arguments) => return cli::report::run(&arguments, files),
+        Command::Write(arguments) => return cli::write::run(arguments, files),
         Command::Version => {
             cli::say(concat!("sidepulse ", env!("CARGO_PKG_VERSION")));
-            ExitCode::SUCCESS
+            return ExitCode::SUCCESS;
         }
-        Command::Service {
-            action: ServiceAction::Run(run),
-        } => run_service(run),
-    }
+        Command::Service { action } => action.unwrap_or(ServiceAction::Status),
+    };
+    let (order, may_be_closed) = match action {
+        ServiceAction::Run(run) => return run_service(run),
+        ServiceAction::Status => (Order::Status, false),
+        ServiceAction::Start => (Order::Start, false),
+        ServiceAction::Stop(end) => (Order::Stop, end.lid_closed),
+        ServiceAction::Restart(end) => (Order::Restart, end.lid_closed),
+    };
+    cli::service::run(order, may_be_closed, files)
 }
 
 fn main() -> ExitCode {
@@ -157,7 +172,7 @@ mod tests {
         let cli = Cli::try_parse_from(words.chain(line.split_whitespace())).ok()?;
         match cli.command {
             Command::Service {
-                action: ServiceAction::Run(run),
+                action: Some(ServiceAction::Run(run)),
             } => Some(run),
             _ => None,
         }
