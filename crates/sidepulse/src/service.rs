@@ -10,10 +10,15 @@ use sidepulse_core::{ProgramState, StatusError, StatusResult};
 
 use crate::clock;
 use crate::codex_log;
-use crate::endpoint::check_observer_socket;
+use crate::endpoint::{answering_service, check_observer_socket};
+use crate::files::{JournalFile, MarkerFile, SettingsFile, lock_exclusively};
+use crate::mac::{self, RealMac};
 use crate::outputs::{LedWriter, Outputs, SettingsStore};
+use crate::rehearsal::{self, SilentLeds};
+use crate::runtime::Runtime;
 use crate::server::{ProgramServer, refusal};
 use crate::settings::{DeviceSetting, Settings};
+use crate::user_files::UserFiles;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -115,6 +120,40 @@ impl Service {
         }
     }
 
+    fn tick(&self, runtime: &mut Runtime, codex_home: &Path) {
+        self.check_waits(codex_home);
+        let timeout = self.outputs.settings().session_timeout_seconds;
+        let snapshot = self.state().snapshot(Utc::now(), timeout);
+        runtime.tick(&snapshot, clock::now());
+        let mut view = self
+            .runtime_view
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *view = runtime.view();
+    }
+
+    pub fn act(
+        &self,
+        runtime: &mut Runtime,
+        signals: &Receiver<Signal>,
+        codex_home: &Path,
+        mut keep_listening: impl FnMut() -> io::Result<()>,
+    ) -> io::Result<()> {
+        loop {
+            keep_listening()?;
+            let next_tick = Instant::now() + POLL_INTERVAL;
+            self.tick(runtime, codex_home);
+            loop {
+                let left = next_tick.saturating_duration_since(Instant::now());
+                match signals.recv_timeout(left) {
+                    Ok(Signal::Changed) => {}
+                    Err(RecvTimeoutError::Timeout) => break,
+                    Ok(Signal::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                }
+            }
+        }
+    }
+
     fn run(&self, signals: &Receiver<Signal>, codex_home: &Path) {
         let mut next_check = Instant::now();
         loop {
@@ -163,19 +202,85 @@ pub struct Observation {
     pub codex_home: PathBuf,
 }
 
-pub fn observe(options: &Observation) -> io::Result<()> {
-    check_observer_socket(&options.socket)?;
-    let document = json!({"session_timeout_seconds": options.session_timeout_seconds});
-    let settings = Settings::parse(&document, Path::new("/nonexistent"));
-    let store = Arc::new(FixedSettings(Arc::new(settings)));
-    let outputs = Arc::new(Outputs::new(Box::new(NoLeds), store));
-    let (service, signals) = Service::new(&options.publisher, outputs);
+fn stop_at_a_signal(service: &Service) -> io::Result<()> {
     let stop = service.signals.clone();
     ctrlc::set_handler(move || {
         let _ = stop.send(Signal::Stop);
     })
-    .map_err(io::Error::other)?;
+    .map_err(io::Error::other)
+}
+
+impl Observation {
+    fn outputs(&self, leds: Box<dyn LedWriter>) -> Arc<Outputs> {
+        let document = json!({"session_timeout_seconds": self.session_timeout_seconds});
+        let settings = Settings::parse(&document, Path::new("/nonexistent"));
+        let store = Arc::new(FixedSettings(Arc::new(settings)));
+        Arc::new(Outputs::new(leds, store))
+    }
+}
+
+pub fn observe(options: &Observation) -> io::Result<()> {
+    check_observer_socket(&options.socket)?;
+    let (service, signals) = Service::new(&options.publisher, options.outputs(Box::new(NoLeds)));
+    stop_at_a_signal(&service)?;
     let _server = ProgramServer::start(&options.socket, Arc::clone(&service))?;
     service.run(&signals, &options.codex_home);
     Ok(())
+}
+
+fn restarted(
+    server: &mut Option<ProgramServer>,
+    socket: &Path,
+    service: &Arc<Service>,
+) -> io::Result<()> {
+    if server.as_ref().is_some_and(ProgramServer::is_running) {
+        return Ok(());
+    }
+    *server = None;
+    match ProgramServer::start(socket, Arc::clone(service)) {
+        Ok(started) => *server = Some(started),
+        Err(error) if error.kind() == io::ErrorKind::AddrInUse => return Err(error),
+        Err(error) => eprintln!("sidepulse service: status socket recovery failed: {error}"),
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub fn rehearse(options: &Observation) -> io::Result<()> {
+    check_observer_socket(&options.socket)?;
+    let outputs = options.outputs(Box::new(SilentLeds));
+    let (service, signals) = Service::new(&options.publisher, Arc::clone(&outputs));
+    stop_at_a_signal(&service)?;
+    let mut server = Some(ProgramServer::start(&options.socket, Arc::clone(&service))?);
+    println!("nothing is changed, and no device is searched: --act does both");
+    let mut runtime = Runtime::new(outputs, rehearsal::mac(mac::sensors()));
+    service.act(&mut runtime, &signals, &options.codex_home, || {
+        restarted(&mut server, &options.socket, &service)
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub fn act(files: &UserFiles, codex_home: &Path) -> io::Result<()> {
+    if let Some(socket) = answering_service() {
+        return Err(io::Error::other(format!(
+            "another service answers on {}",
+            socket.display()
+        )));
+    }
+    let _lock = lock_exclusively(&files.service_lock())?;
+    let marker = MarkerFile::open(&files.sleep_marker())?;
+    let real = RealMac::new(&files.device_locks());
+    let store = Arc::new(SettingsFile::new(files.settings()));
+    let outputs = Arc::new(Outputs::new(real.leds(), store));
+    let (service, signals) = Service::new(&files.publisher()?, Arc::clone(&outputs));
+    stop_at_a_signal(&service)?;
+    let socket = files.socket();
+    let mut server = Some(ProgramServer::start(&socket, Arc::clone(&service))?);
+    let history = JournalFile::new(files.history());
+    let mut runtime = Runtime::new(outputs, real.start(marker, history));
+    let ended = service.act(&mut runtime, &signals, codex_home, || {
+        restarted(&mut server, &socket, &service)
+    });
+    drop(runtime);
+    ended
 }

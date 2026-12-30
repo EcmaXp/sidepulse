@@ -8,7 +8,9 @@ pub mod history;
 #[cfg(target_os = "macos")]
 pub mod mac;
 pub mod outputs;
+pub mod rehearsal;
 pub mod runtime;
 pub mod server;
 pub mod service;
 pub mod settings;
+pub mod user_files;

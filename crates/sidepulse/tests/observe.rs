@@ -101,17 +101,6 @@ fn no_socket_is_used_unless_it_is_named() {
 }
 
 #[test]
-fn a_service_that_acts_cannot_be_started_yet() {
-    let home = tempfile::tempdir().unwrap();
-    let output = sidepulse(home.path())
-        .args(["service", "run", "--socket", "s.sock"])
-        .output()
-        .unwrap();
-    assert!(error_of(&output).contains("--observe"));
-    assert!(files_in(home.path()).is_empty());
-}
-
-#[test]
 fn the_socket_of_the_real_service_is_refused_under_every_name() {
     let home = tempfile::tempdir().unwrap();
     let live = home.path().join(LIVE_SOCKET);

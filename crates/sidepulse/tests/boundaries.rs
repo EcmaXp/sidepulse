@@ -110,3 +110,38 @@ fn the_service_does_not_link_the_crates_that_start_programs() {
         assert!(!linked.contains(name), "{name}");
     }
 }
+
+fn count_in(folder: &Path, word: &str) -> BTreeMap<String, usize> {
+    let mut files = Vec::new();
+    sources(folder, &mut files);
+    files
+        .iter()
+        .filter(|path| path.file_name().is_some_and(|name| name != "boundaries.rs"))
+        .map(|path| {
+            let name = path.strip_prefix(folder).unwrap().display().to_string();
+            (name, program_text(path).matches(word).count())
+        })
+        .filter(|(_, count)| *count > 0)
+        .collect()
+}
+
+#[test]
+fn the_real_mac_is_made_in_one_place_and_never_by_a_test() {
+    let crate_folder = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let source = crate_folder.join("src");
+    let once = |file: &str| BTreeMap::from([(file.to_owned(), 1)]);
+    assert_eq!(count_in(&source, "RealMac::new("), once("service.rs"));
+    assert_eq!(count_in(&source, "SleepSwitch::real("), once("mac/mod.rs"));
+    assert_eq!(count_in(&source, "Command::new("), once("mac/switch.rs"));
+    assert_eq!(count_in(&source, "return act("), once("main.rs"));
+    let tests = crate_folder.join("tests");
+    for word in [
+        "RealMac",
+        "mac::sensors",
+        "--act",
+        "service::act",
+        "rehearse(",
+    ] {
+        assert_eq!(count_in(&tests, word), BTreeMap::new(), "{word}");
+    }
+}

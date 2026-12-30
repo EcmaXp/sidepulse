@@ -1,3 +1,4 @@
+use std::os::unix::net::UnixStream;
 use std::path::{Component, Path, PathBuf};
 use std::{env, io};
 
@@ -63,6 +64,20 @@ pub fn is_live_socket(path: &Path) -> bool {
             .iter()
             .map(|home| home.join("sidepulse/agent-monitor/program-status.sock"))
             .any(|live| is_same_name(&resolved(&live), &path))
+}
+
+pub fn answering_service() -> Option<PathBuf> {
+    first_answering(
+        live_state_homes()
+            .iter()
+            .map(|home| socket_in(&home.join("sidepulse/agent-monitor"))),
+    )
+}
+
+pub fn first_answering(sockets: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    sockets
+        .into_iter()
+        .find(|socket| UnixStream::connect(socket).is_ok())
 }
 
 pub fn check_observer_socket(path: &Path) -> io::Result<()> {
