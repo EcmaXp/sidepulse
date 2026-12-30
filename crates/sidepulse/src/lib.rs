@@ -12,6 +12,7 @@ pub mod hook;
 pub mod log;
 #[cfg(target_os = "macos")]
 pub mod mac;
+pub mod osc;
 pub mod outputs;
 pub mod rehearsal;
 pub mod runtime;
@@ -19,5 +20,6 @@ pub mod server;
 pub mod service;
 pub mod session_files;
 pub mod settings;
+pub mod status_view;
 pub mod stop;
 pub mod user_files;

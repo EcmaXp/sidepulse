@@ -5,7 +5,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use sidepulse::service::{Observation, act, observe, rehearse};
 use sidepulse::user_files::UserFiles;
 
@@ -22,11 +22,21 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    #[command(about = "Show the status of all sessions once")]
+    Status(cli::status::StatusArgs),
+    #[command(about = "Show the status of all sessions again and again")]
+    Live(cli::status::LiveArgs),
+    #[command(about = "Show which agents have hooks for SidePulse")]
+    Doctor(cli::doctor::DoctorArgs),
+    #[command(about = "Report the status of a program")]
+    Report(cli::report::ReportArgs),
     #[command(about = "Collect the status of agents in the background")]
     Service {
         #[command(subcommand)]
         action: ServiceAction,
     },
+    #[command(about = "Print the version")]
+    Version,
 }
 
 #[derive(Subcommand)]
@@ -87,6 +97,32 @@ fn start(run: RunArgs) -> io::Result<()> {
     }
 }
 
+fn run_service(run: RunArgs) -> ExitCode {
+    match start(run) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("sidepulse service: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn carry_out(command: Command, files: &UserFiles) -> ExitCode {
+    match command {
+        Command::Status(arguments) => cli::status::run(&arguments, files),
+        Command::Live(arguments) => cli::status::run_live(&arguments, files),
+        Command::Doctor(arguments) => cli::doctor::run(&arguments, files),
+        Command::Report(arguments) => cli::report::run(&arguments, files),
+        Command::Version => {
+            cli::say(concat!("sidepulse ", env!("CARGO_PKG_VERSION")));
+            ExitCode::SUCCESS
+        }
+        Command::Service {
+            action: ServiceAction::Run(run),
+        } => run_service(run),
+    }
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args_os()
         .skip(1)
@@ -96,14 +132,14 @@ fn main() -> ExitCode {
         cli::hook_log::run(&arguments[1..]);
         return ExitCode::SUCCESS;
     }
-    let Command::Service {
-        action: ServiceAction::Run(run),
-    } = Cli::parse().command;
-    let result = start(run);
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
+    if arguments.is_empty() {
+        let _ = Cli::command().print_help();
+        return ExitCode::SUCCESS;
+    }
+    match UserFiles::of_this_user() {
+        Ok(files) => carry_out(Cli::parse().command, &files),
         Err(error) => {
-            eprintln!("sidepulse service: {error}");
+            eprintln!("sidepulse: {error}");
             ExitCode::FAILURE
         }
     }
@@ -116,10 +152,12 @@ mod tests {
     fn run_args(line: &str) -> Option<RunArgs> {
         let words = ["sidepulse", "service", "run"].into_iter();
         let cli = Cli::try_parse_from(words.chain(line.split_whitespace())).ok()?;
-        let Command::Service {
-            action: ServiceAction::Run(run),
-        } = cli.command;
-        Some(run)
+        match cli.command {
+            Command::Service {
+                action: ServiceAction::Run(run),
+            } => Some(run),
+            _ => None,
+        }
     }
 
     #[test]

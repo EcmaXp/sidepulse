@@ -18,6 +18,7 @@ from pathlib import Path
 from sidepulse.battery import BatterySnapshot, program_for_battery
 from sidepulse.led_status import program_for_agent_mode
 from sidepulse.models import AgentMode
+from rust_cli_cases import config_cases, osc_cases, view_cases
 from rust_device_cases import discovery_cases, dot_cases, pro_cases, pro_status_cases, status_file_cases, temperature_cases
 from rust_hook_cases import hook_cases
 from rust_program_cases import sequence_cases, socket_cases, update_cases
@@ -39,6 +40,9 @@ SOCKET_ANSWERS = CRATES / "sidepulse/resources/parity/python-socket-answers.json
 SETTINGS = CRATES / "sidepulse/resources/parity/python-settings.json"
 SERVICE_STEPS = CRATES / "sidepulse/resources/parity/python-service-steps.json"
 HOOKS = CRATES / "sidepulse/resources/parity/python-hooks.json"
+STATUS_VIEWS = CRATES / "sidepulse/resources/parity/python-status-views.json"
+OSC_LINES = CRATES / "sidepulse/resources/parity/python-osc-lines.json"
+AGENT_CONFIGS = CRATES / "sidepulse/resources/parity/python-agent-configs.json"
 DISCOVERIES = CRATES / "sidepulse/resources/parity/python-discoveries.json"
 DOT_TRANSFERS = CRATES / "sidepulse-device/resources/parity/python-dot-transfers.json"
 PRO_UPLOADS = CRATES / "sidepulse-device/resources/parity/python-pro-uploads.json"
@@ -138,6 +142,9 @@ RECORDS = {
     SETTINGS: lambda: settings_cases(60),
     SERVICE_STEPS: lambda: service_cases(16),
     HOOKS: lambda: hook_cases(240),
+    STATUS_VIEWS: lambda: view_cases(60),
+    OSC_LINES: lambda: osc_cases(300),
+    AGENT_CONFIGS: lambda: config_cases(80),
     DISCOVERIES: lambda: discovery_cases(60),
     DOT_TRANSFERS: lambda: dot_cases(60),
     PRO_UPLOADS: lambda: pro_cases(24),

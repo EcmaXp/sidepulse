@@ -7,9 +7,11 @@ mod registry;
 mod sensors;
 mod smc;
 pub mod switch;
+mod terminal;
 mod uncached;
 
 pub use processes::ancestry_of_this_process;
+pub use terminal::terminal_columns;
 
 use std::path::Path;
 use std::sync::Arc;

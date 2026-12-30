@@ -8,6 +8,7 @@ repository.workspace = true
 [dependencies]
 sidepulse-core = { path = "../sidepulse-core" }
 sidepulse-device = { path = "../sidepulse-device" }
+base64 = "0.22"
 clap = { version = "4.6", features = ["derive"] }
 ctrlc = { version = "3.5", features = ["termination"] }
 nix = { version = "0.31", features = ["fs", "hostname", "poll", "user"] }
