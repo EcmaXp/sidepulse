@@ -1,7 +1,0 @@
-{
-  "name": "sidepulse-settings-presentation-tests",
-  "private": true,
-  "type": "module",
-  "scripts": { "test": "node tests/ui.mjs" },
-  "devDependencies": { "playwright": "1.62.1" }
-}
