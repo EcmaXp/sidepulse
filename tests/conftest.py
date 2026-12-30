@@ -23,6 +23,11 @@ def isolated_publisher(tmp_path, monkeypatch):
                         lambda path=None: original(path or tmp_path / 'publisher-id'))
 
 
+@pytest.fixture(autouse=True)
+def without_sleep_helper(monkeypatch):
+    monkeypatch.setattr('sidepulse.daemon_runtime.sleep_helper_installed', lambda: False)
+
+
 @pytest.fixture
 def program_client():
     from contextlib import contextmanager
