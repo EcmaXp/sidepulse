@@ -11,9 +11,9 @@ use serde_json::json;
 use sidepulse::menu::{MenuSettings, TerminalApp};
 use sidepulse::opening::{
     Agent, AgentCommand, Desk, Installed, Launch, LiveTerminal, ProcessTable, ResumeRequest,
-    Resumption, Script, TerminalOwner, clear_old_requests, focus_agent, focus_title,
-    installed_terminal, is_allowed_link, live_terminal, open_session, shell_line, start_for,
-    start_in_terminal, take_request,
+    Resumption, Script, TerminalOwner, claude_desktop_session, clear_old_requests, focus_agent,
+    focus_title, installed_terminal, is_allowed_link, live_terminal, open_session, shell_line,
+    start_for, start_in_terminal, take_request,
 };
 use sidepulse::settings::Settings;
 use sidepulse_core::{AgentStatus, ProcessInfo};
@@ -50,7 +50,7 @@ impl Requests {
     }
 
     fn save_at(&self, command: AgentCommand, now: SystemTime) -> Resumption {
-        ResumeRequest::new(command, "A title", now)
+        ResumeRequest::new(command, "A \u{1b}title", now)
             .save(&self.folder, Path::new("/bin/menu"))
             .unwrap()
     }
@@ -207,10 +207,12 @@ fn a_session_starts_only_in_its_own_folder_with_a_known_program() {
     assert_eq!(started.program, programs.join("claude"));
     assert_eq!(started.arguments, ["--resume", "$(id)"]);
     assert_eq!(started.folder, project);
+    assert_eq!(started.title, "SidePulse A title ($(id))");
     assert_eq!(start(OsStr::new("programs:.:")).unwrap_err(), missing);
     fs::remove_dir(&project).unwrap();
     let gone = start(programs.as_os_str()).unwrap_err();
     assert!(gone.starts_with("the folder of this session is gone: "));
+    assert!(gone.ends_with(&*project.to_string_lossy()));
 }
 
 #[test]
@@ -587,6 +589,28 @@ fn a_junie_tab_belongs_to_the_last_session_of_its_process() {
 }
 
 #[test]
+fn a_desktop_session_is_only_found_under_its_own_name() {
+    let folder = "Library/Application Support/Claude/claude-code-sessions/account/project";
+    for (name, is_found) in [
+        ("local_a-1.json", true),
+        ("other_a-1.json", false),
+        ("local_.json", false),
+        ("local_a b.json", false),
+        ("local_a-1.text", false),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        let id = name.split('.').next().unwrap();
+        let row = json!({"sessionId": id, "cliSessionId": "one"});
+        fs::write(folder.join(name), row.to_string()).unwrap();
+        let found = claude_desktop_session(home.path(), "one");
+        assert_eq!(found, is_found.then(|| id.to_owned()), "{name}");
+        assert_eq!(claude_desktop_session(home.path(), "two"), None);
+    }
+}
+
+#[test]
 fn a_command_becomes_one_quoted_shell_line() {
     let words = ["/bin/it's", "resume", "$(a)"].map(str::to_owned);
     let line = shell_line(&words).unwrap();
@@ -645,6 +669,7 @@ impl Desk for FakeDesk {
     }
 
     fn save_request(&self, command: &AgentCommand, title: &str) -> Result<Resumption, String> {
+        assert!(title.to_lowercase().contains(command.agent.program()));
         ResumeRequest::new(command.clone(), title, SystemTime::now())
             .save(&self.home.path().join("resume"), Path::new("/bin/menu"))
             .map_err(|error| error.to_string())
