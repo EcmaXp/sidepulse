@@ -14,16 +14,17 @@ mod uncached;
 pub use processes::ancestry_of_this_process;
 pub use terminal::terminal_columns;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::devices::{Finder, Hardware, Leds};
 use crate::files::{JournalFile, MarkerFile};
-use crate::launch::LaunchControl;
+use crate::launch::{Job, LaunchControl};
 use crate::log::say;
 use crate::outputs::LedWriter;
 use crate::runtime::{Mac, Sensors};
 use crate::stop::StopFlag;
+use crate::user_files::UserFiles;
 
 pub struct RealMac {
     hardware: Arc<dyn Hardware>,
@@ -59,8 +60,8 @@ impl RealMac {
     }
 }
 
-pub fn launch_control(sockets: Vec<PathBuf>) -> Box<dyn LaunchControl> {
-    Box::new(launch::RealLaunchControl::new(sockets))
+pub fn launch_control(job: Job, files: &UserFiles) -> Box<dyn LaunchControl> {
+    Box::new(launch::RealLaunchControl::new(job, files))
 }
 
 pub fn connected_hardware(device_locks: &Path) -> Arc<dyn Hardware> {

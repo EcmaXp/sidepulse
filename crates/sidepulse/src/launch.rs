@@ -1,18 +1,51 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const LABEL: &str = "org.nix-community.home.sidepulse-service";
 const NOT_LOADED: i32 = 113;
 const IN_PROGRESS: i32 = 36;
 const END_LIMIT: Duration = Duration::from_secs(45);
 const START_LIMIT: Duration = Duration::from_secs(20);
 const INTERVAL: Duration = Duration::from_millis(250);
-const AFTER_END: &str = "The old service was told to end, so this Mac may sleep now. \
-    See sidepulse service status, and start it with sidepulse service start.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Job {
+    Service,
+    MenuBar,
+}
+
+impl Job {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Service => "org.nix-community.home.sidepulse-service",
+            Self::MenuBar => "org.nix-community.home.sidepulse-status-bar",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Service => "service",
+            Self::MenuBar => "menu bar",
+        }
+    }
+
+    fn after_end(self) -> &'static str {
+        match self {
+            Self::Service => {
+                "The old service was told to end, so this Mac may sleep now. \
+                 See sidepulse service status, and start it with sidepulse service start."
+            }
+            Self::MenuBar => {
+                "The old menu bar was told to end. See sidepulse status-bar status, \
+                 and start it with sidepulse status-bar start."
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchAgent {
     pub path: PathBuf,
+    job: Job,
     domain: String,
 }
 
@@ -25,7 +58,7 @@ pub enum LaunchRequest {
 
 impl LaunchRequest {
     pub fn arguments(&self) -> Vec<String> {
-        let target = |agent: &LaunchAgent| format!("{}/{LABEL}", agent.domain);
+        let target = |agent: &LaunchAgent| format!("{}/{}", agent.domain, agent.job.label());
         match self {
             Self::Print(agent) => vec!["print".into(), target(agent)],
             Self::Unload(agent) => vec!["bootout".into(), target(agent)],
@@ -72,16 +105,22 @@ impl Outcome {
     }
 }
 
-pub struct ServiceLauncher {
+pub struct Launcher {
     control: Box<dyn LaunchControl>,
     agent: LaunchAgent,
 }
 
-impl ServiceLauncher {
-    pub fn find(mut control: Box<dyn LaunchControl>, home: &Path, user: u32) -> Option<Self> {
+impl Launcher {
+    pub fn find(
+        mut control: Box<dyn LaunchControl>,
+        job: Job,
+        home: &Path,
+        user: u32,
+    ) -> Option<Self> {
         let folder = home.join("Library/LaunchAgents");
         let agent = LaunchAgent {
-            path: folder.join(format!("{LABEL}.plist")),
+            path: folder.join(format!("{}.plist", job.label())),
+            job,
             domain: format!("gui/{user}"),
         };
         let is_installed = control.is_file(&agent.path);
@@ -104,15 +143,20 @@ impl ServiceLauncher {
     }
 
     fn check_lid(&mut self) -> Result<(), String> {
+        if self.agent.job == Job::MenuBar {
+            return Ok(());
+        }
         match self.control.is_lid_closed() {
             Ok(Some(true)) => Err(
                 "The lid is closed, and a service that ends sets disablesleep 0: \
-                 this Mac could fall asleep. Open the lid, or add --lid-closed."
+                 this Mac could fall asleep. Open the lid first. \
+                 Only the command line can go on, with --lid-closed."
                     .into(),
             ),
             Ok(Some(false) | None) => Ok(()),
             Err(error) => Err(format!(
-                "Cannot see whether the lid is closed ({error}). Add --lid-closed to go on."
+                "Cannot see whether the lid is closed ({error}). \
+                 Only the command line can go on, with --lid-closed."
             )),
         }
     }
@@ -132,7 +176,10 @@ impl ServiceLauncher {
             if self.control.elapsed() >= deadline {
                 return Err(match (is_loaded?, result?) {
                     (true, _) => {
-                        "launchd has the service, but it does not answer: see its log.".into()
+                        format!(
+                            "launchd has the {}, but it does not answer: see its log.",
+                            self.agent.job.name()
+                        )
                     }
                     (false, code) => format!("launchctl bootstrap ended with {code}."),
                 });
@@ -149,13 +196,19 @@ impl ServiceLauncher {
                 (Ok(false), _) => return Ok(()),
                 (Ok(true), Ok(code)) if !matches!(*code, 0 | IN_PROGRESS) => {
                     return Err(format!(
-                        "launchctl bootout ended with {code}: the service still runs."
+                        "launchctl bootout ended with {code}: the {} still runs.",
+                        self.agent.job.name()
                     ));
                 }
                 _ => {}
             }
             if self.control.elapsed() >= deadline {
-                return Err(format!("The service did not end in time. {AFTER_END}"));
+                let job = self.agent.job;
+                return Err(format!(
+                    "The {} did not end in time. {}",
+                    job.name(),
+                    job.after_end()
+                ));
             }
             self.control.wait(INTERVAL);
         }
@@ -195,7 +248,7 @@ impl ServiceLauncher {
             return self.start();
         }
         self.load()
-            .map_err(|error| format!("{error} {AFTER_END}"))?;
+            .map_err(|error| format!("{error} {}", self.agent.job.after_end()))?;
         Ok(Outcome::Restarted)
     }
 }

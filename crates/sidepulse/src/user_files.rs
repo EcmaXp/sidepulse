@@ -66,6 +66,13 @@ impl UserFiles {
         sockets
     }
 
+    pub fn event_sockets(&self) -> Vec<PathBuf> {
+        let default = self.home.join(".local/state").join(FOLDER);
+        let mut sockets = vec![self.state.join("events.sock"), default.join("events.sock")];
+        sockets.dedup();
+        sockets
+    }
+
     pub fn hook_log(&self, provider: &str) -> PathBuf {
         self.state.join(format!("{provider}.jsonl"))
     }

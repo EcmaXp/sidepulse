@@ -10,6 +10,10 @@ impl Program {
             .map_err(|error| error.to_string())
             .transpose()
     }
+
+    pub(super) fn wait(&mut self) {
+        let _ = self.0.wait();
+    }
 }
 
 #[expect(clippy::disallowed_methods)]

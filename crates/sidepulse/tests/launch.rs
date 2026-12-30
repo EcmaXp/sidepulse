@@ -2,13 +2,15 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use sidepulse::launch::{LaunchControl, LaunchRequest, Outcome, ServiceLauncher};
+use sidepulse::launch::{Job, LaunchControl, LaunchRequest, Launcher, Outcome};
 
 const PLIST: &str = "/home/Library/LaunchAgents/org.nix-community.home.sidepulse-service.plist";
 const PRINT: &str = "print gui/501/org.nix-community.home.sidepulse-service";
 const BOOTOUT: &str = "bootout gui/501/org.nix-community.home.sidepulse-service";
 const BOOTSTRAP: &str =
     "bootstrap gui/501 /home/Library/LaunchAgents/org.nix-community.home.sidepulse-service.plist";
+const MENU_BAR_PLIST: &str =
+    "/home/Library/LaunchAgents/org.nix-community.home.sidepulse-status-bar.plist";
 const NOT_FOUND: i32 = 113;
 const REFUSED: i32 = 5;
 
@@ -96,7 +98,7 @@ impl LaunchControl for FakeControl {
 
     fn is_file(&mut self, path: &Path) -> bool {
         let is_installed = self.0.lock().unwrap().is_installed;
-        is_installed && path == Path::new(PLIST)
+        is_installed && [PLIST, MENU_BAR_PLIST].map(Path::new).contains(&path)
     }
 
     fn is_lid_closed(&mut self) -> Result<Option<bool>, String> {
@@ -112,13 +114,17 @@ impl LaunchControl for FakeControl {
     }
 }
 
-fn find(launchd: Launchd) -> (Option<ServiceLauncher>, FakeControl) {
+fn find_job(job: Job, launchd: Launchd) -> (Option<Launcher>, FakeControl) {
     let control = FakeControl(Arc::new(Mutex::new(launchd)));
-    let found = ServiceLauncher::find(Box::new(control.clone()), Path::new("/home"), 501);
+    let found = Launcher::find(Box::new(control.clone()), job, Path::new("/home"), 501);
     (found, control)
 }
 
-fn launcher(launchd: Launchd) -> (ServiceLauncher, FakeControl) {
+fn find(launchd: Launchd) -> (Option<Launcher>, FakeControl) {
+    find_job(Job::Service, launchd)
+}
+
+fn launcher(launchd: Launchd) -> (Launcher, FakeControl) {
     let (launcher, control) = find(launchd);
     control.0.lock().unwrap().lines.clear();
     (launcher.unwrap(), control)
@@ -318,4 +324,25 @@ fn a_restart_that_fails_says_that_the_mac_may_sleep() {
     let error = launcher.restart(false).unwrap_err();
     assert!(error.starts_with("launchctl bootstrap ended with 5. "));
     assert!(error.contains("this Mac may sleep now"));
+}
+
+#[test]
+fn the_menu_bar_restarts_behind_a_closed_lid_and_never_touches_the_service() {
+    let (launcher, control) = find_job(
+        Job::MenuBar,
+        Launchd {
+            lid: Ok(Some(true)),
+            ..Launchd::default()
+        },
+    );
+    let mut launcher = launcher.unwrap();
+    assert_eq!(launcher.agent().path, Path::new(MENU_BAR_PLIST));
+    assert_eq!(launcher.status(), Ok(Outcome::Running));
+    assert_eq!(launcher.restart(false), Ok(Outcome::Restarted));
+    let lines = lines(&control);
+    assert_eq!(lines.len(), 7);
+    for line in lines {
+        assert!(line.contains("sidepulse-status-bar"), "{line}");
+        assert!(!line.contains("sidepulse-service"), "{line}");
+    }
 }

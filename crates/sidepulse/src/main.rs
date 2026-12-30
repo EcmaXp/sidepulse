@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use cli::service::{EndArgs, Order};
+use sidepulse::launch::Job;
 use sidepulse::service::{Observation, act, observe, rehearse};
 use sidepulse::user_files::UserFiles;
 
@@ -38,6 +39,11 @@ enum Command {
         #[command(subcommand)]
         action: Option<ServiceAction>,
     },
+    #[command(about = "Show or change whether launchd runs the menu bar")]
+    StatusBar {
+        #[command(subcommand)]
+        action: Option<MenuBarAction>,
+    },
     #[command(about = "Print the version")]
     Version,
 }
@@ -54,6 +60,18 @@ enum ServiceAction {
     Stop(EndArgs),
     #[command(about = "End the service and start it again: this Mac may sleep in between")]
     Restart(EndArgs),
+}
+
+#[derive(Clone, Copy, Subcommand)]
+enum MenuBarAction {
+    #[command(about = "Say whether launchd runs the menu bar")]
+    Status,
+    #[command(about = "Let launchd start the menu bar")]
+    Start,
+    #[command(about = "Let launchd end the menu bar, not the service")]
+    Stop,
+    #[command(about = "End the menu bar and start it again")]
+    Restart,
 }
 
 #[derive(Args)]
@@ -120,6 +138,15 @@ fn run_service(run: RunArgs) -> ExitCode {
 
 fn carry_out(command: Command, files: &UserFiles) -> ExitCode {
     let action = match command {
+        Command::StatusBar { action } => {
+            let order = match action.unwrap_or(MenuBarAction::Status) {
+                MenuBarAction::Status => Order::Status,
+                MenuBarAction::Start => Order::Start,
+                MenuBarAction::Stop => Order::Stop,
+                MenuBarAction::Restart => Order::Restart,
+            };
+            return cli::service::run(Job::MenuBar, order, false, files);
+        }
         Command::Status(arguments) => return cli::status::run(&arguments, files),
         Command::Live(arguments) => return cli::status::run_live(&arguments, files),
         Command::Doctor(arguments) => return cli::doctor::run(&arguments, files),
@@ -138,7 +165,7 @@ fn carry_out(command: Command, files: &UserFiles) -> ExitCode {
         ServiceAction::Stop(end) => (Order::Stop, end.lid_closed),
         ServiceAction::Restart(end) => (Order::Restart, end.lid_closed),
     };
-    cli::service::run(order, may_be_closed, files)
+    cli::service::run(Job::Service, order, may_be_closed, files)
 }
 
 fn main() -> ExitCode {
