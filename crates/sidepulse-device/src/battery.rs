@@ -68,7 +68,7 @@ fn scale_hex_color(color: &str, ratio: f64) -> String {
         .step_by(2)
         .map(|index| {
             let channel = u8::from_str_radix(&color[index..index + 2], 16).unwrap();
-            (f64::from(channel) * ratio.clamp(0.0, 1.0)).round() as u8
+            (f64::from(channel) * ratio.clamp(0.0, 1.0)).round_ties_even() as u8
         })
         .collect::<Vec<_>>();
     format!("#{:02X}{:02X}{:02X}", scaled[0], scaled[1], scaled[2])
@@ -123,8 +123,8 @@ pub fn program_for_battery(
     } else {
         0.0
     };
-    let pulse_ms = (180.0 + 1220.0 * ratio).round() as u32;
-    let cycle_ms = ((3.0 - 2.1 * ratio).max(0.9) * 1000.0).round() as u32;
+    let pulse_ms = (180.0 + 1220.0 * ratio).round_ties_even() as u32;
+    let cycle_ms = ((3.0 - 2.1 * ratio).max(0.9) * 1000.0).round_ties_even() as u32;
     let hold_ms = cycle_ms.saturating_sub(transition_ms.saturating_add(pulse_ms));
     let pulse_index = fill.full.min(fill.count - 1);
     let mut lines = vec![
