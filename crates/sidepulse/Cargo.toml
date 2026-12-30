@@ -1,0 +1,20 @@
+[package]
+name = "sidepulse"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+sidepulse-core = { path = "../sidepulse-core" }
+clap = { version = "4.6", features = ["derive"] }
+ctrlc = { version = "3.5", features = ["termination"] }
+nix = { version = "0.31", features = ["poll", "user"] }
+rusqlite = { version = "0.44", default-features = false }
+sha2 = "0.11"
+chrono.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,59 @@
+use std::env;
+use std::path::{Path, PathBuf};
+
+use nix::unistd::{User, getuid};
+use sha2::{Digest, Sha256};
+
+const MAX_PATH_BYTES: usize = 96;
+
+pub fn fallback_dir() -> PathBuf {
+    PathBuf::from(format!("/tmp/sidepulse-status-{}", getuid()))
+}
+
+pub fn socket_in(state_dir: &Path) -> PathBuf {
+    let path = state_dir.join("program-status.sock");
+    let bytes = path.as_os_str().as_encoded_bytes();
+    if bytes.len() <= MAX_PATH_BYTES {
+        return path;
+    }
+    let digest: String = Sha256::digest(bytes)
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    fallback_dir().join(format!("{digest}.sock"))
+}
+
+fn resolved(path: &Path) -> PathBuf {
+    let absolute = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    absolute
+        .ancestors()
+        .find_map(|existing| {
+            let real = existing.canonicalize().ok()?;
+            let missing = absolute.strip_prefix(existing).ok()?;
+            Some(real.components().chain(missing.components()).collect())
+        })
+        .unwrap_or(absolute.clone())
+}
+
+fn live_state_homes() -> Vec<PathBuf> {
+    let account_home = User::from_uid(getuid())
+        .ok()
+        .flatten()
+        .map(|user| user.dir.join(".local/state"));
+    let home = env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"));
+    let state_home = env::var_os("XDG_STATE_HOME").map(PathBuf::from);
+    [account_home, home, state_home]
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+pub fn is_live_socket(path: &Path) -> bool {
+    let path = resolved(path);
+    path.parent() == Some(&resolved(&fallback_dir()))
+        || live_state_homes()
+            .iter()
+            .map(|home| home.join("sidepulse/agent-monitor/program-status.sock"))
+            .any(|live| resolved(&live) == path)
+}
