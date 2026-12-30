@@ -40,9 +40,13 @@ pub fn resolved(path: &Path) -> PathBuf {
         .unwrap_or(absolute.clone())
 }
 
-fn account_state_home() -> Option<PathBuf> {
+pub fn account_home() -> Option<PathBuf> {
     let user = User::from_uid(getuid()).ok().flatten()?;
-    Some(user.dir.join(".local/state"))
+    Some(user.dir)
+}
+
+fn account_state_home() -> Option<PathBuf> {
+    account_home().map(|home| home.join(".local/state"))
 }
 
 pub fn account_lock() -> io::Result<PathBuf> {

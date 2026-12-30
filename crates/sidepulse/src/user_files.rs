@@ -1,10 +1,11 @@
+use std::env;
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process;
 
-use crate::endpoint::socket_in;
+use crate::endpoint::{account_home, socket_in};
 
 const FOLDER: &str = "sidepulse/agent-monitor";
 
@@ -25,7 +26,10 @@ impl UserFiles {
             .filter(|home| home.is_absolute())
             .ok_or_else(|| io::Error::other("HOME is not set"))?;
         let folder = |name: &str, default: &str| {
-            named(name).map_or_else(|| home.join(default), PathBuf::from)
+            named(name).map_or_else(
+                || home.join(default),
+                |path| expanded(Path::new(&path), &home),
+            )
         };
         Ok(Self {
             state: folder("XDG_STATE_HOME", ".local/state").join(FOLDER),
@@ -33,6 +37,17 @@ impl UserFiles {
             cache: home.join(".cache/sidepulse"),
             plugins: folder("XDG_CONFIG_HOME", ".config").join("opencode/plugins"),
             home,
+        })
+    }
+
+    pub fn of_this_user() -> io::Result<Self> {
+        Self::find(|name| {
+            let value = env::var_os(name);
+            let is_home = |home: &OsString| Path::new(home).is_absolute();
+            if name == "HOME" && !value.as_ref().is_some_and(is_home) {
+                return account_home().map(PathBuf::into_os_string);
+            }
+            value
         })
     }
 
@@ -98,6 +113,14 @@ impl UserFiles {
             return Err(io::Error::other(format!("{} holds no ID", path.display())));
         }
         Ok(id)
+    }
+}
+
+pub fn expanded(path: &Path, home: &Path) -> PathBuf {
+    match path.strip_prefix("~") {
+        Ok(rest) if rest.as_os_str().is_empty() => home.to_path_buf(),
+        Ok(rest) => home.join(rest),
+        Err(_) => path.to_path_buf(),
     }
 }
 

@@ -72,7 +72,7 @@ fn default_codex_home() -> PathBuf {
 fn start(run: RunArgs) -> io::Result<()> {
     let codex_home = run.codex_home.unwrap_or_else(default_codex_home);
     if run.act {
-        return act(&UserFiles::find(|name| env::var_os(name))?, &codex_home);
+        return act(&UserFiles::of_this_user()?, &codex_home);
     }
     let options = Observation {
         socket: run.socket.ok_or(io::ErrorKind::InvalidInput)?,

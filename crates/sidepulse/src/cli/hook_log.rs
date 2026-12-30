@@ -2,14 +2,14 @@ use std::collections::HashMap;
 use std::env;
 use std::io::{self, Read, Write};
 use std::panic::{self, AssertUnwindSafe};
+use std::path::Path;
 use std::time::Duration;
 
 use chrono::Utc;
-use sidepulse::agents::expanded;
 use sidepulse::client::submit;
 use sidepulse::hook::{HookCall, HookWorld, log_hook};
 use sidepulse::mac::ancestry_of_this_process;
-use sidepulse::user_files::{UserFiles, new_id};
+use sidepulse::user_files::{UserFiles, expanded, new_id};
 
 const PROVIDERS: [&str; 6] = ["codex", "claude", "grok", "cursor", "junie", "antigravity"];
 const TIMEOUT: Duration = Duration::from_millis(200);
@@ -34,7 +34,7 @@ fn call_of(arguments: &[String], files: &UserFiles) -> Option<HookCall> {
     Some(HookCall {
         provider: named(arguments, "--provider")
             .filter(|provider| PROVIDERS.contains(&provider.as_str()))?,
-        log: expanded(&named(arguments, "--log")?, files.home()),
+        log: expanded(Path::new(&named(arguments, "--log")?), files.home()),
         event: named(arguments, "--event"),
     })
 }
@@ -71,7 +71,7 @@ fn log_call(call: &HookCall, files: UserFiles) {
 }
 
 pub fn run(arguments: &[String]) {
-    let files = UserFiles::find(|name| env::var_os(name));
+    let files = UserFiles::of_this_user();
     let Some((files, call)) = files
         .ok()
         .and_then(|files| Some((files.clone(), call_of(arguments, &files)?)))

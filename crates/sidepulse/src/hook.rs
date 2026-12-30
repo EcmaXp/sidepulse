@@ -15,7 +15,7 @@ use sidepulse_core::{
 use crate::agents::grok_log;
 use crate::herdr::current_pane_scope;
 use crate::session_files::{SessionFiles, recent_lines};
-use crate::user_files::UserFiles;
+use crate::user_files::{UserFiles, expanded};
 
 const JUNIE_LINES: usize = 200;
 const JUNIE_KEYS: [&str; 3] = ["session_id", "cwd", "project_path"];
@@ -207,7 +207,7 @@ fn t3_link(env: &HashMap<String, String>, home: &Path) -> Option<String> {
         .filter(|folder| !folder.is_empty())
         .map_or_else(
             || home.join(".t3"),
-            |folder| crate::agents::expanded(folder, home),
+            |folder| expanded(Path::new(folder), home),
         );
     let mut id = String::new();
     File::open(folder.join("userdata/environment-id"))

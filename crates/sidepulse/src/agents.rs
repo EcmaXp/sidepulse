@@ -7,7 +7,7 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 use sidepulse_core::canonical_event_name;
 
-use crate::user_files::UserFiles;
+use crate::user_files::{UserFiles, expanded};
 
 const CODEX_EVENTS: [&str; 11] = [
     "SessionStart",
@@ -141,14 +141,6 @@ impl Hooks {
     }
 }
 
-pub fn expanded(path: &str, home: &Path) -> PathBuf {
-    match path.strip_prefix('~') {
-        Some("") => home.to_path_buf(),
-        Some(rest) if rest.starts_with('/') => home.join(&rest[1..]),
-        _ => PathBuf::from(path),
-    }
-}
-
 fn logs_of(command: &str, home: &Path) -> Vec<PathBuf> {
     static REDIRECT: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#">>\s+(?:'([^'"\s]+)'|"([^'"\s]+)"|([^'"\s]+))"#).unwrap());
@@ -165,7 +157,7 @@ fn logs_of(command: &str, home: &Path) -> Vec<PathBuf> {
     });
     redirected
         .chain(named)
-        .map(|path| expanded(&path, home))
+        .map(|path| expanded(Path::new(&path), home))
         .collect()
 }
 

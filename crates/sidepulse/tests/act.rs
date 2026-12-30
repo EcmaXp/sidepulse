@@ -151,6 +151,11 @@ fn files(variables: &[(&str, &str)]) -> io::Result<UserFiles> {
 
 #[test]
 fn the_files_are_where_python_keeps_them() {
+    let home = files(&[("HOME", "/h"), ("XDG_STATE_HOME", "~/s")]).unwrap();
+    assert_eq!(
+        home.audit(),
+        Path::new("/h/s/sidepulse/agent-monitor/event-status.jsonl")
+    );
     let home = files(&[("HOME", "/h"), ("XDG_STATE_HOME", "")]).unwrap();
     let state = Path::new("/h/.local/state/sidepulse/agent-monitor");
     let config = Path::new("/h/.config/sidepulse/agent-monitor");
