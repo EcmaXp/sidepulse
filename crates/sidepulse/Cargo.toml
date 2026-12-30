@@ -17,5 +17,14 @@ chrono.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+nusb = "=0.2.10"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFData", "CFDictionary", "CFError", "CFNumber", "CFPropertyList", "CFRunLoop", "CFString"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "libc", "CGDirectDisplay", "CGDisplayConfiguration", "CGError"] }
+objc2-disk-arbitration = { version = "0.3.2", default-features = false, features = ["std", "DADisk", "DASession"] }
+objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "pwr_mgt"] }
+plist = "1.10"
+
 [dev-dependencies]
 tempfile = "3"

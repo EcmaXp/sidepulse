@@ -2,7 +2,6 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -326,14 +325,10 @@ fn a_program_that_is_too_long_reaches_no_device() {
 
 #[test]
 fn devices_are_searched_only_after_a_change() {
-    let is_changed = Arc::new(AtomicBool::new(true));
-    let mut finder = Finder::new(Arc::new(Desk::default()), Some(Arc::clone(&is_changed)));
+    let mut changes = [true, false, true].into_iter();
+    let take_change = Box::new(move || changes.next().unwrap());
+    let mut finder = Finder::new(Arc::new(Desk::default()), take_change);
     assert!(finder.changed_devices().is_some());
     assert!(finder.changed_devices().is_none());
-    is_changed.store(true, Ordering::Release);
     assert!(finder.changed_devices().is_some());
-
-    let mut without_events = Finder::new(Arc::new(Desk::default()), None);
-    assert!(without_events.changed_devices().is_some());
-    assert!(without_events.changed_devices().is_some());
 }

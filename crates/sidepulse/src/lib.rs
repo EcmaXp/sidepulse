@@ -5,6 +5,8 @@ pub mod devices;
 pub mod endpoint;
 pub mod files;
 pub mod history;
+#[cfg(target_os = "macos")]
+pub mod mac;
 pub mod outputs;
 pub mod runtime;
 pub mod server;

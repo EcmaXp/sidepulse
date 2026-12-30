@@ -1,10 +1,8 @@
 //! Battery diagnostics and charger data, independent of any UI toolkit.
 
 use std::io::{self, Cursor};
-use std::sync::LazyLock;
 
 use plist::{Dictionary, Value};
-use regex::Regex;
 use serde::Serialize;
 
 use crate::battery::BatteryState;
@@ -141,28 +139,35 @@ pub fn parse_ioreg_battery_plist(
         Value::from_reader(Cursor::new(data))
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
     };
-    let mut snapshot = value
+    let battery = value
         .as_array()
         .and_then(|rows| rows.first())
-        .and_then(Value::as_dictionary)
-        .map(snapshot_from_ioreg_props)
-        .unwrap_or_default();
+        .and_then(Value::as_dictionary);
+    Ok(snapshot_from_properties(battery, full_charge_watts))
+}
+
+pub fn snapshot_from_properties(
+    battery: Option<&Dictionary>,
+    full_charge_watts: f64,
+) -> BatterySnapshot {
+    let mut snapshot = battery.map(snapshot_from_ioreg_props).unwrap_or_default();
     snapshot.full_charge_watts = if full_charge_watts.is_finite() {
         full_charge_watts.max(1.0)
     } else {
         100.0
     };
-    Ok(snapshot)
+    snapshot
 }
 
-pub fn baseline_from_product_tree(text: &str) -> Option<f64> {
-    static SOC: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#""product-soc-name"\s*=\s*<"([^"]+)">"#).unwrap());
-    let chip = SOC
-        .captures(text)
-        .map(|capture| capture[1].to_lowercase())
-        .unwrap_or_default();
-    model_baseline(&text.to_lowercase(), &chip)
+pub fn baseline_from_product(product: &Dictionary) -> f64 {
+    let text = |value: &Value| match value {
+        Value::Data(data) => String::from_utf8_lossy(data).to_lowercase(),
+        Value::String(text) => text.to_lowercase(),
+        _ => String::new(),
+    };
+    let chip = product.get("product-soc-name").map(text);
+    let model: Vec<String> = product.values().map(text).collect();
+    model_baseline(&model.join(" "), &chip.unwrap_or_default()).unwrap_or(100.0)
 }
 
 fn model_baseline(model: &str, chip: &str) -> Option<f64> {
@@ -365,20 +370,19 @@ mod tests {
 
     #[test]
     fn automatic_charger_baseline_matches_model_rules() {
-        assert_eq!(
-            baseline_from_product_tree("MacBook Pro 16-inch"),
-            Some(140.0)
-        );
-        assert_eq!(
-            baseline_from_product_tree(
-                r#"MacBook Pro 14-inch "product-soc-name" = <"Apple M4 Pro">"#
-            ),
-            Some(96.0)
-        );
-        assert_eq!(
-            baseline_from_product_tree("MacBook Pro 14-inch"),
-            Some(70.0)
-        );
-        assert_eq!(baseline_from_product_tree("MacBook Air"), None);
+        let watts = |name: &str, chip: &str| {
+            let data = |text: &str| Value::Data(format!("{text}\0").into_bytes());
+            let mut product = Dictionary::new();
+            product.insert("product-name".into(), data(name));
+            product.insert("product-soc-name".into(), data(chip));
+            product.insert("allow-hactivation".into(), Value::Integer(1.into()));
+            baseline_from_product(&product)
+        };
+        assert_eq!(watts("MacBook Pro (16-inch, 2024)", "Apple M4 Pro"), 140.0);
+        assert_eq!(watts("MacBook Pro (14-inch, 2024)", "Apple M4 Pro"), 96.0);
+        assert_eq!(watts("MacBook Pro (14-inch, 2024)", "Apple M4 Max"), 96.0);
+        assert_eq!(watts("MacBook Pro (14-inch, 2024)", "Apple M4"), 70.0);
+        assert_eq!(watts("MacBook Air (13-inch)", "Apple M4"), 100.0);
+        assert_eq!(baseline_from_product(&Dictionary::new()), 100.0);
     }
 }

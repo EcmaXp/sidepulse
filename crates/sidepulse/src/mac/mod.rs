@@ -1,0 +1,54 @@
+mod assertion;
+mod events;
+mod hardware;
+mod registry;
+mod sensors;
+mod smc;
+pub mod switch;
+mod uncached;
+
+use std::path::Path;
+use std::sync::Arc;
+
+use crate::devices::{Finder, Hardware, Leds};
+use crate::files::{JournalFile, MarkerFile};
+use crate::outputs::LedWriter;
+use crate::runtime::{Mac, Sensors};
+
+pub struct RealMac {
+    hardware: Arc<dyn Hardware>,
+}
+
+impl RealMac {
+    pub fn new(device_locks: &Path) -> Self {
+        Self {
+            hardware: Arc::new(hardware::ConnectedDevices::new(device_locks)),
+        }
+    }
+
+    pub fn leds(&self) -> Box<dyn LedWriter> {
+        Box::new(Leds::new(Arc::clone(&self.hardware)))
+    }
+
+    pub fn start(self, marker: MarkerFile, history: JournalFile) -> Mac {
+        let take_change: Box<dyn FnMut() -> bool + Send> = match events::watch() {
+            Ok(()) => Box::new(events::take_change),
+            Err(error) => {
+                eprintln!("sidepulse service: device notifications unavailable: {error}");
+                Box::new(|| true)
+            }
+        };
+        Mac {
+            sensors: sensors(),
+            finder: Box::new(Finder::new(self.hardware, take_change)),
+            journal: Box::new(history),
+            assertion: Box::new(assertion::PowerAssertions::default()),
+            sleep: Box::new(switch::SleepSwitch::real()),
+            marker: Box::new(marker),
+        }
+    }
+}
+
+pub fn sensors() -> Box<dyn Sensors> {
+    Box::new(sensors::MacSensors::default())
+}

@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use sidepulse_device::read2me::{self, ControlFile};
 use sidepulse_device::status_file::{MAX_STATUS_BYTES, Model, STATUS_FILE_NAME, StatusFile};
@@ -154,25 +153,21 @@ pub fn find_devices(hardware: &dyn Hardware) -> Vec<Device> {
 
 pub struct Finder {
     hardware: Arc<dyn Hardware>,
-    is_changed: Option<Arc<AtomicBool>>,
+    take_change: Box<dyn FnMut() -> bool + Send>,
 }
 
 impl Finder {
-    pub fn new(hardware: Arc<dyn Hardware>, is_changed: Option<Arc<AtomicBool>>) -> Self {
+    pub fn new(hardware: Arc<dyn Hardware>, take_change: Box<dyn FnMut() -> bool + Send>) -> Self {
         Self {
             hardware,
-            is_changed,
+            take_change,
         }
     }
 }
 
 impl DeviceFinder for Finder {
     fn changed_devices(&mut self) -> Option<Result<Vec<Device>, String>> {
-        let is_due = self
-            .is_changed
-            .as_ref()
-            .is_none_or(|is_changed| is_changed.swap(false, Ordering::AcqRel));
-        is_due.then(|| Ok(find_devices(self.hardware.as_ref())))
+        (self.take_change)().then(|| Ok(find_devices(self.hardware.as_ref())))
     }
 
     fn keep_alive(&mut self, device: &Device) -> Result<(), String> {
