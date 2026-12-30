@@ -6,7 +6,10 @@ pub mod home;
 use std::sync::{Arc, Mutex};
 
 use sidepulse::outputs::{Device, LedWriter, Outputs, SettingsStore};
+use sidepulse::runtime::{Sensors, SleepReading, Temperatures};
 use sidepulse::settings::{DeviceSetting, Settings};
+use sidepulse_core::MacSleepSnapshot;
+use sidepulse_device::battery_diagnostics::BatterySnapshot;
 
 #[derive(Clone, Default)]
 pub struct RecordedLeds(pub Arc<Mutex<Vec<(String, String)>>>);
@@ -16,6 +19,41 @@ impl LedWriter for RecordedLeds {
         let write = (program.to_owned(), target.to_owned());
         self.0.lock().unwrap().push(write);
         Ok(target.to_owned())
+    }
+}
+
+#[derive(Default)]
+pub struct QuietSensors {
+    pub is_sleep_disabled: Option<bool>,
+    pub battery: BatterySnapshot,
+    pub has_external_display: bool,
+}
+
+impl Sensors for QuietSensors {
+    fn battery(&mut self, _full_charge_watts: Option<f64>) -> Result<BatterySnapshot, String> {
+        Ok(self.battery.clone())
+    }
+
+    fn is_lid_closed(&mut self) -> Result<Option<bool>, String> {
+        Ok(Some(false))
+    }
+
+    fn is_external_display_active(&mut self) -> Option<bool> {
+        Some(self.has_external_display)
+    }
+
+    fn sleep(&mut self) -> SleepReading {
+        SleepReading {
+            state: MacSleepSnapshot {
+                sleep_disabled: self.is_sleep_disabled,
+                ..MacSleepSnapshot::default()
+            },
+            error: None,
+        }
+    }
+
+    fn temperatures(&mut self) -> Temperatures {
+        Temperatures::default()
     }
 }
 

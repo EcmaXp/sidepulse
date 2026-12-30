@@ -14,6 +14,11 @@ static DECISION: LazyLock<Regex> = LazyLock::new(|| {
     .expect("a fixed pattern")
 });
 
+pub const QUERY: &str = "SELECT ts, ts_nanos, feedback_log_body FROM logs \
+    WHERE thread_id = ?1 AND ts >= ?2 AND target = 'codex_core::session::handlers' \
+    AND feedback_log_body LIKE '%op=ExecApproval {%' \
+    ORDER BY ts DESC, ts_nanos DESC, id DESC LIMIT 256";
+
 fn newest_log(home: &Path) -> Option<PathBuf> {
     fs::read_dir(home)
         .ok()?
@@ -28,12 +33,7 @@ fn newest_log(home: &Path) -> Option<PathBuf> {
 }
 
 fn decision(log: &Connection, pending: &PendingApproval) -> rusqlite::Result<Option<bool>> {
-    let mut query = log.prepare(
-        "SELECT ts, ts_nanos, feedback_log_body FROM logs \
-         WHERE thread_id = ?1 AND ts >= ?2 AND target = 'codex_core::session::handlers' \
-         AND feedback_log_body LIKE '%op=ExecApproval {%' \
-         ORDER BY ts DESC, ts_nanos DESC, id DESC LIMIT 256",
-    )?;
+    let mut query = log.prepare(QUERY)?;
     let since = i64::try_from(pending.updated_at / 1000).unwrap_or(i64::MAX);
     let mut rows = query.query(params![pending.session, since])?;
     while let Some(row) = rows.next()? {
@@ -55,12 +55,20 @@ fn decision(log: &Connection, pending: &PendingApproval) -> rusqlite::Result<Opt
     Ok(None)
 }
 
+fn is_open_in_codex(log: &Path) -> bool {
+    let mut shared_memory = log.as_os_str().to_owned();
+    shared_memory.push("-shm");
+    Path::new(&shared_memory).exists()
+}
+
 pub fn decisions(home: &Path, pending: &[PendingApproval]) -> Vec<(PendingApproval, bool)> {
     if pending.is_empty() {
         return Vec::new();
     }
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let Some(log) = newest_log(home).and_then(|path| Connection::open_with_flags(path, flags).ok())
+    let Some(log) = newest_log(home)
+        .filter(|path| is_open_in_codex(path))
+        .and_then(|path| Connection::open_with_flags(path, flags).ok())
     else {
         return Vec::new();
     };

@@ -8,57 +8,20 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::{RecordedLeds, outputs};
+use common::{QuietSensors, RecordedLeds, outputs};
 use serde_json::{Value, json};
 use sidepulse::awake::AwakeAssertion;
 use sidepulse::endpoint::first_answering;
 use sidepulse::outputs::{Device, LedWriter, Now};
 use sidepulse::rehearsal;
-use sidepulse::runtime::{
-    DeviceFinder, Mac, Runtime, Sensors, SleepReading, StartGrace, Temperatures,
-};
+use sidepulse::runtime::{DeviceFinder, Mac, Runtime, StartGrace};
 use sidepulse::service::{Service, own_socket_and_act};
 use sidepulse::user_files::UserFiles;
-use sidepulse_core::{AgentMode, AggregateStatus, MacSleepSnapshot, MonitorSnapshot};
+use sidepulse_core::{AgentMode, AggregateStatus, MonitorSnapshot};
 use sidepulse_device::battery_diagnostics::BatterySnapshot;
 use tempfile::tempdir;
 
 mod common;
-
-#[derive(Default)]
-struct QuietSensors {
-    is_sleep_disabled: Option<bool>,
-    battery: BatterySnapshot,
-    has_external_display: bool,
-}
-
-impl Sensors for QuietSensors {
-    fn battery(&mut self, _full_charge_watts: Option<f64>) -> Result<BatterySnapshot, String> {
-        Ok(self.battery.clone())
-    }
-
-    fn is_lid_closed(&mut self) -> Result<Option<bool>, String> {
-        Ok(Some(false))
-    }
-
-    fn is_external_display_active(&mut self) -> Option<bool> {
-        Some(self.has_external_display)
-    }
-
-    fn sleep(&mut self) -> SleepReading {
-        SleepReading {
-            state: MacSleepSnapshot {
-                sleep_disabled: self.is_sleep_disabled,
-                ..MacSleepSnapshot::default()
-            },
-            error: None,
-        }
-    }
-
-    fn temperatures(&mut self) -> Temperatures {
-        Temperatures::default()
-    }
-}
 
 #[derive(Clone, Default)]
 struct Held(Arc<Mutex<Vec<&'static str>>>);

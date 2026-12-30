@@ -169,6 +169,18 @@ fn is_claude_question(provider: &str, event: &HookEvent) -> bool {
     provider == "claude" && event.tool_name.as_deref() == Some("AskUserQuestion")
 }
 
+fn codex_command(raw: &Value) -> Option<Value> {
+    let turn = raw["turn_id"].as_str().filter(|turn| !turn.is_empty())?;
+    let command = raw["tool_input"]["command"].as_str()?;
+    (raw["tool_name"] == "Bash").then(|| {
+        json!({
+            "turn": turn,
+            "command": hex_digest(command.as_bytes()),
+            "call": raw["tool_use_id"],
+        })
+    })
+}
+
 pub fn hook_report(
     provider: &str,
     event: &HookEvent,
@@ -235,6 +247,11 @@ pub fn hook_report(
     let ends_question = TURN_EVENTS.contains(&event.event_name.as_str())
         || mode == AgentMode::BlockedError
         || explicit_mode(event).is_some();
+    if provider == "codex"
+        && let Some(command) = codex_command(&event.raw)
+    {
+        report["_codex_command"] = command;
+    }
     if provider == "claude" {
         add_browser_wait(&mut report, event, mode);
         report["_question_guard"] = json!({

@@ -125,6 +125,9 @@ def common_payload(rng: random.Random, provider: str, event: str) -> dict:
     }
     chances = {"sidepulse_status": 0.08, "agent_origin": 0.1, "sidepulse_origin": 0.05, "t3_link": 0.1, "event": 0.02, "timestamp": 0.1, "logged_at": 0.25}
     payload |= {key: value for key, value in optional.items() if rng.random() < chances.get(key, 0.45)}
+    if provider == "codex" and rng.random() < 0.4:
+        payload |= {"tool_name": "Bash", "turn_id": rng.choice((TURN, "t")), "tool_use_id": rng.choice(("call-1", None)),
+                    "tool_input": {"command": rng.choice(("ls", "echo 'a b'", "긴 명령 " * 9))}}
     if provider == "grok" or rng.random() < 0.05:
         names = {"hook_event_name": "hookEventName", "session_id": "sessionId", "cwd": "workspaceRoot", "tool_name": "toolName", "tool_input": "toolInput",
                  "last_assistant_message": "lastAssistantMessage", "transcript_path": "transcriptPath", "tool_response": "toolResponse", "agent_id": "agentId"}
@@ -309,6 +312,11 @@ def directed_cases() -> list[dict]:
     names = ("PostToolUseFailure", "PermissionDenied", "StopFailure", "PreCompact", "PostCompact", "SubagentStart", "SubagentStop", "SessionEnd", "Interrupt")
     cases += [plain_case(provider, name, tool_name="Bash", error_details="broke") for provider in ("claude", "codex", "grok") for name in names]
     cases += [plain_case(provider, "SessionStart", env=environment) for provider in ("claude", "codex", "grok") for environment in ENVIRONMENTS[2:]]
+    commands = ({"command": "ls 'a b' 한"}, {"command": ""}, {"command": 5}, {"description": "x"}, "ls", None)
+    cases += [plain_case("codex", "PermissionRequest", tool_name="Bash", turn_id=TURN, tool_input=value) for value in commands]
+    identities = ({"tool_use_id": "c"}, {"tool_use_id": None}, {"tool_use_id": 5}, {"turn_id": ""}, {"turn_id": 7}, {"turn_id": None}, {"tool_name": "shell"})
+    for provider, name in (("codex", "PreToolUse"), ("codex", "PostToolUse"), ("claude", "PreToolUse")):
+        cases += [plain_case(provider, name, **({"tool_name": "Bash", "turn_id": TURN, "tool_input": {"command": "ls"}} | change)) for change in identities]
     return cases + plan_cases()
 
 
