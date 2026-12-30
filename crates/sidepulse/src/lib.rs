@@ -6,6 +6,7 @@ pub mod codex_log;
 pub mod delivery;
 pub mod devices;
 pub mod endpoint;
+pub mod events;
 pub mod files;
 pub mod herdr;
 pub mod history;

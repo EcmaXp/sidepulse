@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use cli::service::{EndArgs, Order};
+use sidepulse::events::{UiCommand, request_ui};
 use sidepulse::launch::Job;
 use sidepulse::service::{Observation, act, observe, rehearse};
 use sidepulse::user_files::UserFiles;
@@ -44,6 +45,10 @@ enum Command {
         #[command(subcommand)]
         action: Option<MenuBarAction>,
     },
+    #[command(about = "Ask the running menu bar to open the settings")]
+    Settings,
+    #[command(about = "Ask the running menu bar to open its menu")]
+    Menu,
     #[command(about = "Print the version")]
     Version,
 }
@@ -136,8 +141,21 @@ fn run_service(run: RunArgs) -> ExitCode {
     }
 }
 
+fn ask_menu_bar(command: UiCommand, name: &str, files: &UserFiles) -> ExitCode {
+    if request_ui(&files.event_sockets(), command) {
+        return ExitCode::SUCCESS;
+    }
+    cli::complain(
+        name,
+        "The menu bar does not answer. Start it with sidepulse status-bar start.",
+    );
+    ExitCode::FAILURE
+}
+
 fn carry_out(command: Command, files: &UserFiles) -> ExitCode {
     let action = match command {
+        Command::Settings => return ask_menu_bar(UiCommand::OpenSettings, "settings", files),
+        Command::Menu => return ask_menu_bar(UiCommand::OpenMenu, "menu", files),
         Command::StatusBar { action } => {
             let order = match action.unwrap_or(MenuBarAction::Status) {
                 MenuBarAction::Status => Order::Status,
