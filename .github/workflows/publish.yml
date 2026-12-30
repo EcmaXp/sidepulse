@@ -10,6 +10,7 @@ on:
 jobs:
   # A tagged release must not ship code the test suite rejects.
   tests:
+    if: github.repository == 'inteliwear/sidepulse'
     uses: ./.github/workflows/tests.yml
 
   build:
@@ -61,6 +62,7 @@ jobs:
 
   publish:
     name: Publish to PyPI
+    if: github.repository == 'inteliwear/sidepulse'
     needs: build
     runs-on: ubuntu-latest
     environment:
