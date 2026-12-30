@@ -139,7 +139,7 @@ def hook_report(provider: str, line: dict) -> dict | None:
         result['_idle_resume'] = True
     if provider == 'codex':
         from .codex_approvals import command_identity
-        if identity := command_identity(line):
+        if identity := command_identity(record.raw):
             result['_codex_command'] = identity
     if provider == 'claude':
         add_claude_browser_wait(result, record)

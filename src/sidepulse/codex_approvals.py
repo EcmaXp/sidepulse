@@ -29,7 +29,7 @@ def command_identity(line: dict) -> dict | None:
     turn = line.get('turn_id')
     if not isinstance(command, str) or not isinstance(turn, str) or not turn:
         return None
-    return {'turn': turn, 'command': hashlib.sha256(command.encode()).hexdigest(),
+    return {'turn': turn, 'command': hashlib.sha256(command.encode(errors='replace')).hexdigest(),
             'call': line.get('tool_use_id')}
 
 

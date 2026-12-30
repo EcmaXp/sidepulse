@@ -1,3 +1,5 @@
+import hashlib
+import json
 import sqlite3
 
 import pytest
@@ -19,14 +21,15 @@ def runtime(tmp_path):
     state.close()
 
 
-def emit(state, event, call=None, command='sleep 60', turn='turn', session='session', tool='Bash'):
+def emit(state, event, call=None, command='sleep 60', turn='turn', session='session', tool='Bash', at=100_000):
     payload = {'hook_event_name': event, 'tool_name': tool, 'session_id': session,
                'turn_id': turn, 'tool_input': {'command': command}}
     if event == 'PermissionRequest':
         payload['tool_input']['description'] = 'Approval reason is not part of command identity'
     if call is not None:
         payload['tool_use_id'] = call
-    state.submit(hook_report('codex', payload), observed_at=100_000)
+    line = {'logged_at': '2027-01-04T12:00:00+00:00', 'event': payload}
+    state.submit(hook_report('codex', line), observed_at=at)
 
 
 def decision(db, call='call', turn='turn', session='session', value='approved', seconds=101):
@@ -63,6 +66,31 @@ def test_resolved_permission_changes_before_tool_finishes_and_forwards(runtime, 
     state.submit(hook_report('codex', {'hook_event_name': 'PostToolUse', 'session_id': 'session',
                                       'tool_name': 'Bash', 'tool_use_id': 'call'}))
     assert state.statuses()[0].mode.value == 'working'
+
+
+@pytest.mark.parametrize('logged', [True, False])
+def test_report_carries_only_the_hash_of_the_command(logged):
+    payload = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', 'session_id': 's', 'turn_id': 't',
+               'tool_use_id': 'call', 'tool_input': {'command': f'echo secret-word {chr(0xD83D)}'}}
+    report = hook_report('codex', {'event': payload} if logged else payload)
+    digest = hashlib.sha256(b'echo secret-word ?').hexdigest()
+    assert report['_codex_command'] == {'turn': 't', 'command': digest, 'call': 'call'}
+    assert 'secret-word' not in json.dumps(report)
+
+
+def test_decision_of_a_finished_call_never_clears_the_next_wait_for_the_same_command(runtime):
+    state, db = runtime
+    emit(state, 'PreToolUse', 'call')
+    emit(state, 'PermissionRequest')
+    decision(db, seconds=10**10)
+    state.codex_approvals.poll(state)
+    for event, call in (('PostToolUse', 'call'), ('PreToolUse', 'next'), ('PermissionRequest', None)):
+        emit(state, event, call, at=None)
+    state.codex_approvals.poll(state)
+    assert state.statuses()[0].mode.value == 'waiting_for_input'
+    decision(db, call='next', seconds=10**10)
+    state.codex_approvals.poll(state)
+    assert state.statuses()[0].mode.value == 'tool_running'
 
 
 @pytest.mark.parametrize('fields', [{'call': 'other'}, {'turn': 'other'}, {'session': 'other'},
