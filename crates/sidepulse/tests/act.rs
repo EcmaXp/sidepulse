@@ -12,9 +12,11 @@ use common::{RecordedLeds, outputs};
 use serde_json::{Value, json};
 use sidepulse::awake::AwakeAssertion;
 use sidepulse::endpoint::first_answering;
-use sidepulse::outputs::Now;
+use sidepulse::outputs::{Device, LedWriter, Now};
 use sidepulse::rehearsal;
-use sidepulse::runtime::{Mac, Runtime, Sensors, SleepReading, StartGrace, Temperatures};
+use sidepulse::runtime::{
+    DeviceFinder, Mac, Runtime, Sensors, SleepReading, StartGrace, Temperatures,
+};
 use sidepulse::service::{Service, own_socket_and_act};
 use sidepulse::user_files::UserFiles;
 use sidepulse_core::{AgentMode, AggregateStatus, MacSleepSnapshot, MonitorSnapshot};
@@ -403,5 +405,119 @@ fn battery(percent: i32, is_plugged: bool) -> BatterySnapshot {
         is_plugged,
         battery_present: true,
         ..BatterySnapshot::default()
+    }
+}
+
+fn five_devices() -> Vec<Device> {
+    (1..=5)
+        .map(|number| Device {
+            root: format!("/dev/sidepulse-usb/Dot-001-00{number}"),
+            target: format!("/dev/sidepulse-usb/Dot-001-00{number}"),
+            device_id: Some(format!("sidepulse:DOT-{number}")),
+            serial: format!("DOT-{number}"),
+            ..common::dot()
+        })
+        .collect()
+}
+
+#[derive(Clone, Default)]
+struct SlowLeds(Arc<Mutex<Vec<String>>>);
+
+const SLOW_WRITE: Duration = Duration::from_millis(400);
+
+impl LedWriter for SlowLeds {
+    fn write(&mut self, _program: &str, target: &str) -> Result<String, String> {
+        self.0.lock().unwrap().push(target.to_owned());
+        thread::sleep(SLOW_WRITE);
+        Ok(target.to_owned())
+    }
+}
+
+impl SlowLeds {
+    fn wait_for_a_write(&self) {
+        let started = Instant::now();
+        while self.0.lock().unwrap().is_empty() {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn count(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+}
+
+struct FoundOnce(Option<Vec<Device>>);
+
+impl DeviceFinder for FoundOnce {
+    fn changed_devices(&mut self) -> Option<Result<Vec<Device>, String>> {
+        self.0.take().map(Ok)
+    }
+
+    fn keep_alive(&mut self, _device: &Device) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_stop_waits_for_one_slow_device_and_not_for_all() {
+    let leds = SlowLeds::default();
+    let outputs = outputs(leds.clone());
+    let (service, signals) = Service::new("test", Arc::clone(&outputs));
+    let mac = Mac {
+        finder: Box::new(FoundOnce(Some(five_devices()))),
+        ..rehearsal::mac(Box::<QuietSensors>::default())
+    };
+    let running = thread::spawn({
+        let service = Arc::clone(&service);
+        move || {
+            let mut runtime = Runtime::new(outputs, mac, StartGrace::FiveMinutes);
+            service.act(&mut runtime, &signals, Path::new("/nonexistent"), || Ok(()))
+        }
+    });
+    leds.wait_for_a_write();
+    let stopped = Instant::now();
+    assert_eq!(
+        ask(&service, &json!({"v": 1, "type": "service_stop"}))["ok"],
+        true
+    );
+    assert!(running.join().unwrap().is_ok());
+    assert!(stopped.elapsed() < SLOW_WRITE * 2);
+    assert_eq!(leds.count(), 1);
+}
+
+#[test]
+fn commands_of_clients_end_at_a_stop_too() {
+    let write =
+        |target: &str| json!({"v": 1, "type": "write_led", "program": "off", "target": target});
+    let first = &five_devices()[0].target;
+    let commands = [
+        json!({"v": 1, "type": "output_control", "enabled": false}),
+        json!({"v": 1, "type": "play_lid_animation", "kind": "open"}),
+        write(first),
+    ];
+    for command in commands {
+        let leds = SlowLeds::default();
+        let outputs = outputs(leds.clone());
+        outputs.set_devices(five_devices());
+        let (service, _signals) = Service::new("test", outputs);
+        let clients: Vec<_> = (0..4)
+            .map(|_| {
+                let (service, command) = (Arc::clone(&service), command.clone());
+                thread::spawn(move || ask(&service, &command))
+            })
+            .collect();
+        leds.wait_for_a_write();
+        let stopped = Instant::now();
+        ask(&service, &json!({"v": 1, "type": "service_stop"}));
+        for client in clients {
+            client.join().unwrap();
+        }
+        assert!(stopped.elapsed() < SLOW_WRITE * 2, "{command}");
+        assert_eq!(leds.count(), 1, "{command}");
+        assert_eq!(
+            ask(&service, &write(first))["error"],
+            "The service is stopping"
+        );
     }
 }

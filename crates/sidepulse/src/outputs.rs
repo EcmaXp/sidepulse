@@ -14,8 +14,10 @@ use sidepulse_device::{
 };
 
 use crate::settings::{LedDisplay, LocalTime, Settings, default_lid_animation};
+use crate::stop::StopFlag;
 
 const BATTERY_TRANSITION_MS: u32 = 360;
+const STOPPING: &str = "The service is stopping";
 const AFTER_ANIMATION: Duration = Duration::from_millis(150);
 
 pub trait LedWriter: Send {
@@ -93,6 +95,7 @@ pub struct Outputs {
     writer: Mutex<Box<dyn LedWriter>>,
     state: Mutex<OutputState>,
     store: Arc<dyn SettingsStore>,
+    stop: StopFlag,
 }
 
 pub struct Scene<'a> {
@@ -143,6 +146,7 @@ impl Outputs {
         Self {
             writer: Mutex::new(writer),
             store,
+            stop: StopFlag::default(),
             state: Mutex::new(OutputState {
                 is_enabled: true,
                 is_keep_awake_enabled: true,
@@ -164,6 +168,10 @@ impl Outputs {
 
     fn state(&self) -> MutexGuard<'_, OutputState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn stop(&self) -> &StopFlag {
+        &self.stop
     }
 
     pub fn settings(&self) -> Arc<Settings> {
@@ -219,6 +227,9 @@ impl Outputs {
             state.planned(&settings, scene, is_dark, now.monotonic)
         };
         for write in writes {
+            if self.stop.is_requested() {
+                return;
+            }
             let result = write
                 .program
                 .and_then(|program| writer.write(&program, &write.target).map(|_| program));
@@ -264,6 +275,9 @@ impl Outputs {
             }
         };
         for device in devices {
+            if self.stop.is_requested() {
+                return;
+            }
             if settings.display_of(device.id()) == LedDisplay::Custom {
                 continue;
             }
@@ -351,6 +365,9 @@ impl Outputs {
         if !is_enabled {
             let is_dark = self.settings().dark_hours.is_active(now.local);
             for device in devices {
+                if self.stop.is_requested() {
+                    return refuse(STOPPING);
+                }
                 let program = if is_dark {
                     "off".to_owned()
                 } else {
@@ -407,6 +424,9 @@ impl Outputs {
             return refuse("Device previews are paused during Dark Hours");
         }
         let mut writer = self.writer();
+        if self.stop.is_requested() {
+            return refuse(STOPPING);
+        }
         let known = self
             .devices()
             .into_iter()

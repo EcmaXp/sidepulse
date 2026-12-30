@@ -292,6 +292,9 @@ impl Runtime {
             let is_drive =
                 |device: &&Device| device.model == "SidePulse Pro" && device.connection == "drive";
             for device in devices.iter().filter(is_drive) {
+                if self.outputs.stop().is_requested() {
+                    return;
+                }
                 if let Err(error) = self.finder.keep_alive(device) {
                     let root = &device.root;
                     self.journal

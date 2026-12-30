@@ -15,6 +15,7 @@ use crate::files::{JournalFile, MarkerFile};
 use crate::log::say;
 use crate::outputs::LedWriter;
 use crate::runtime::{Mac, Sensors};
+use crate::stop::StopFlag;
 
 pub struct RealMac {
     hardware: Arc<dyn Hardware>,
@@ -31,7 +32,7 @@ impl RealMac {
         Box::new(Leds::new(Arc::clone(&self.hardware)))
     }
 
-    pub fn start(self, marker: MarkerFile, history: JournalFile) -> Mac {
+    pub fn start(self, marker: MarkerFile, history: JournalFile, stop: StopFlag) -> Mac {
         let take_change: Box<dyn FnMut() -> bool + Send> = match events::watch() {
             Ok(()) => Box::new(events::take_change),
             Err(error) => {
@@ -41,7 +42,7 @@ impl RealMac {
         };
         Mac {
             sensors: sensors(),
-            finder: Box::new(Finder::new(self.hardware, take_change)),
+            finder: Box::new(Finder::new(self.hardware, take_change, stop)),
             journal: Box::new(history),
             assertion: Box::new(assertion::PowerAssertions::default()),
             sleep: Box::new(switch::SleepSwitch::real()),

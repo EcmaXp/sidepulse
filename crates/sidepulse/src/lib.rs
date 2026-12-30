@@ -14,4 +14,5 @@ pub mod runtime;
 pub mod server;
 pub mod service;
 pub mod settings;
+pub mod stop;
 pub mod user_files;

@@ -9,6 +9,7 @@ use serde_json::Value;
 use sidepulse::devices::{FileError, Finder, Hardware, Leds, find_devices};
 use sidepulse::outputs::LedWriter;
 use sidepulse::runtime::DeviceFinder;
+use sidepulse::stop::StopFlag;
 use sidepulse_device::read2me::ControlFile;
 use sidepulse_device::transport::Clock;
 use sidepulse_device::usb::{ControlPipe, DotAddress, TransferError};
@@ -27,6 +28,7 @@ struct Desk {
     is_read_only: bool,
     is_answer_lost: bool,
     log: Arc<Mutex<Vec<String>>>,
+    stops_at_first_access: Option<StopFlag>,
 }
 
 #[derive(Clone)]
@@ -101,6 +103,12 @@ impl Drop for Unlock {
 }
 
 impl Desk {
+    fn stop_if_asked(&self) {
+        if let Some(stop) = &self.stops_at_first_access {
+            stop.request();
+        }
+    }
+
     fn note(&self, line: String) {
         self.log.lock().unwrap().push(line);
     }
@@ -117,6 +125,7 @@ impl Hardware for Desk {
 
     fn read_uncached(&self, path: &Path, limit: usize) -> io::Result<Vec<u8>> {
         self.note(format!("read {}", path.display()));
+        self.stop_if_asked();
         let text = self.files.get(path).ok_or(io::ErrorKind::NotFound)?;
         Ok(text.bytes().take(limit).collect())
     }
@@ -139,6 +148,8 @@ impl Hardware for Desk {
     }
 
     fn open_dot(&self, address: DotAddress) -> Result<Box<dyn ControlPipe>, TransferError> {
+        self.note(format!("open {}", address.selector()));
+        self.stop_if_asked();
         let dot = self.dots.get(&address).cloned();
         Ok(Box::new(FakePipe {
             dot: dot.ok_or(TransferError::Failed("no Dot".into()))?,
@@ -223,7 +234,7 @@ fn devices_are_found_as_in_python() {
                 },
             );
         }
-        let found: Vec<Value> = find_devices(&desk)
+        let found: Vec<Value> = find_devices(&desk, &StopFlag::default())
             .iter()
             .map(sidepulse::outputs::Device::to_json)
             .collect();
@@ -269,7 +280,10 @@ fn a_dot_on_usb_gets_the_program_under_the_lock_of_its_selector() {
     };
     let (results, log) = written(desk, &["off"], &DOT.selector());
     assert_eq!(results, [Ok(DOT.selector())]);
-    assert_eq!(log, format!("lock {}\nusb off\nunlock", DOT.selector()));
+    assert_eq!(
+        log,
+        format!("lock {0}\nopen {0}\nusb off\nunlock", DOT.selector())
+    );
 }
 
 #[test]
@@ -327,7 +341,7 @@ fn a_program_that_is_too_long_reaches_no_device() {
 fn devices_are_searched_only_after_a_change() {
     let mut changes = [true, false, true].into_iter();
     let take_change = Box::new(move || changes.next().unwrap());
-    let mut finder = Finder::new(Arc::new(Desk::default()), take_change);
+    let mut finder = Finder::new(Arc::new(Desk::default()), take_change, StopFlag::default());
     assert!(finder.changed_devices().is_some());
     assert!(finder.changed_devices().is_none());
     assert!(finder.changed_devices().is_some());
@@ -341,15 +355,46 @@ fn a_pro_is_kept_alive_by_one_read_under_its_lock() {
         files: HashMap::from([(root.join("STATUS.TXT"), "release_version 1".into())]),
         ..Desk::default()
     };
-    let device = find_devices(&desk).remove(0);
+    let device = find_devices(&desk, &StopFlag::default()).remove(0);
     let log = Arc::clone(&desk.log);
     log.lock().unwrap().clear();
-    let mut finder = Finder::new(Arc::new(desk), Box::new(|| false));
+    let mut finder = Finder::new(Arc::new(desk), Box::new(|| false), StopFlag::default());
     assert!(finder.keep_alive(&device).is_ok());
     assert_eq!(
         log.lock().unwrap().join("\n"),
         "lock /mounts/SidePulse\nread /mounts/SidePulse/STATUS.TXT\nunlock"
     );
-    let mut empty = Finder::new(Arc::new(Desk::default()), Box::new(|| false));
+    let mut empty = Finder::new(
+        Arc::new(Desk::default()),
+        Box::new(|| false),
+        StopFlag::default(),
+    );
     assert!(empty.keep_alive(&device).is_err());
+}
+
+#[test]
+fn a_stop_ends_the_search_before_the_next_device() {
+    let volumes = ["a", "b", "c"].map(|name| Path::new("/mounts").join(name));
+    let statuses = volumes
+        .iter()
+        .map(|root| (root.join("STATUS.TXT"), "release_version 1".into()));
+    let dots = (1..4).map(|address| (DotAddress { bus: 20, address }, dot()));
+    for has_volumes in [true, false] {
+        let stop = StopFlag::default();
+        let desk = Desk {
+            volumes: if has_volumes {
+                volumes.to_vec()
+            } else {
+                Vec::new()
+            },
+            files: statuses.clone().collect(),
+            dots: dots.clone().collect(),
+            stops_at_first_access: Some(stop.clone()),
+            ..Desk::default()
+        };
+        let log = Arc::clone(&desk.log);
+        let mut finder = Finder::new(Arc::new(desk), Box::new(|| true), stop);
+        assert!(finder.changed_devices().is_none());
+        assert_eq!(log.lock().unwrap().len(), 1);
+    }
 }

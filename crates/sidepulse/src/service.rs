@@ -69,6 +69,7 @@ impl Service {
             Some(kind) if Outputs::is_command(kind) => {
                 let reply = self.outputs.handle(&report, clock::now())?;
                 if kind == "service_stop" {
+                    self.outputs.stop().request();
                     let _ = self.signals.send(Signal::Stop);
                 }
                 Ok(reply)
@@ -208,9 +209,11 @@ pub struct Observation {
 }
 
 fn stop_at_a_signal(service: &Service) -> io::Result<()> {
-    let stop = service.signals.clone();
+    let signals = service.signals.clone();
+    let stop = service.outputs.stop().clone();
     ctrlc::set_handler(move || {
-        let _ = stop.send(Signal::Stop);
+        stop.request();
+        let _ = signals.send(Signal::Stop);
     })
     .map_err(io::Error::other)
 }
@@ -295,6 +298,7 @@ pub fn act(files: &UserFiles, codex_home: &Path) -> io::Result<()> {
     let real = RealMac::new(&files.device_locks());
     let store = Arc::new(SettingsFile::new(files.settings()));
     let outputs = Arc::new(Outputs::new(real.leds(), store));
+    let stop = outputs.stop().clone();
     own_socket_and_act(
         &files.socket(),
         &files.publisher()?,
@@ -302,7 +306,7 @@ pub fn act(files: &UserFiles, codex_home: &Path) -> io::Result<()> {
         codex_home,
         || {
             let marker = MarkerFile::open(&files.sleep_marker())?;
-            Ok(real.start(marker, JournalFile::new(files.history())))
+            Ok(real.start(marker, JournalFile::new(files.history()), stop))
         },
     )
 }

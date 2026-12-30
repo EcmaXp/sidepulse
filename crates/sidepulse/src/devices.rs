@@ -12,6 +12,7 @@ use sidepulse_device::{DEFAULT_FILE_NAME, is_device_name, normalize_led_text, va
 
 use crate::outputs::{Device, LedWriter};
 use crate::runtime::DeviceFinder;
+use crate::stop::StopFlag;
 
 const KEEPALIVE_BYTES: usize = 512;
 const HIDDEN_VOLUMES: [&str; 2] = [".timemachine", "Macintosh HD"];
@@ -94,12 +95,13 @@ fn usb_device(address: DotAddress, info: &DotInfo) -> Device {
     }
 }
 
-fn connected_dots(hardware: &dyn Hardware) -> Vec<(DotAddress, DotInfo)> {
+fn connected_dots(hardware: &dyn Hardware, stop: &StopFlag) -> Vec<(DotAddress, DotInfo)> {
     let mut addresses = hardware.dots();
     addresses.sort_unstable();
     addresses.dedup();
     addresses
         .into_iter()
+        .take_while(|_| !stop.is_requested())
         .filter_map(|address| {
             let mut pipe = hardware.open_dot(address).ok()?;
             Some((address, usb::read_info(pipe.as_mut()).ok()?))
@@ -107,7 +109,7 @@ fn connected_dots(hardware: &dyn Hardware) -> Vec<(DotAddress, DotInfo)> {
         .collect()
 }
 
-pub fn find_devices(hardware: &dyn Hardware) -> Vec<Device> {
+pub fn find_devices(hardware: &dyn Hardware, stop: &StopFlag) -> Vec<Device> {
     let mut volumes = hardware.volumes();
     volumes.sort_by_key(|volume| {
         volume
@@ -116,9 +118,10 @@ pub fn find_devices(hardware: &dyn Hardware) -> Vec<Device> {
     });
     let mut devices: Vec<Device> = volumes
         .iter()
+        .take_while(|_| !stop.is_requested())
         .filter_map(|volume| mounted_device(hardware, volume))
         .collect();
-    let dots = connected_dots(hardware);
+    let dots = connected_dots(hardware, stop);
     let is_mounted = |serial: &str| {
         serial != "unassigned" && devices.iter().any(|device| device.serial == serial)
     };
@@ -154,20 +157,30 @@ pub fn find_devices(hardware: &dyn Hardware) -> Vec<Device> {
 pub struct Finder {
     hardware: Arc<dyn Hardware>,
     take_change: Box<dyn FnMut() -> bool + Send>,
+    stop: StopFlag,
 }
 
 impl Finder {
-    pub fn new(hardware: Arc<dyn Hardware>, take_change: Box<dyn FnMut() -> bool + Send>) -> Self {
+    pub fn new(
+        hardware: Arc<dyn Hardware>,
+        take_change: Box<dyn FnMut() -> bool + Send>,
+        stop: StopFlag,
+    ) -> Self {
         Self {
             hardware,
             take_change,
+            stop,
         }
     }
 }
 
 impl DeviceFinder for Finder {
     fn changed_devices(&mut self) -> Option<Result<Vec<Device>, String>> {
-        (self.take_change)().then(|| Ok(find_devices(self.hardware.as_ref())))
+        if !(self.take_change)() {
+            return None;
+        }
+        let devices = find_devices(self.hardware.as_ref(), &self.stop);
+        (!self.stop.is_requested()).then_some(Ok(devices))
     }
 
     fn keep_alive(&mut self, device: &Device) -> Result<(), String> {
