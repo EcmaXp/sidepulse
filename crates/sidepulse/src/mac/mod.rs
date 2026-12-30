@@ -2,6 +2,7 @@ mod assertion;
 mod events;
 mod hardware;
 mod launch;
+mod opener;
 mod processes;
 mod programs;
 mod registry;
@@ -11,7 +12,8 @@ pub mod switch;
 mod terminal;
 mod uncached;
 
-pub use processes::ancestry_of_this_process;
+pub use opener::{become_agent, launch};
+pub use processes::{RunningProcesses, ancestry_of_this_process};
 pub use terminal::terminal_columns;
 
 use std::path::Path;

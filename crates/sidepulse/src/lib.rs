@@ -16,6 +16,7 @@ pub mod log;
 #[cfg(target_os = "macos")]
 pub mod mac;
 pub mod menu;
+pub mod opening;
 pub mod osc;
 pub mod outputs;
 pub mod rehearsal;

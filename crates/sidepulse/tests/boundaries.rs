@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 const LINKED_CRATES: [&str; 3] = ["sidepulse", "sidepulse-core", "sidepulse-device"];
 const FORBIDDEN_CRATES: [&str; 2] = ["sidepulse-helpers", "sidepulse-platform"];
-const PROGRAM_STARTS: [&str; 12] = [
+const PROGRAM_STARTS: [&str; 18] = [
     "process::Command",
     "Command::new",
     "posix_spawn",
@@ -17,6 +17,12 @@ const PROGRAM_STARTS: [&str; 12] = [
     "ioreg\"",
     "system_profiler\"",
     "launchctl\"",
+    "NSTask",
+    "NSAppleScript",
+    "openApplicationAtURL",
+    "openFile",
+    "openURLs",
+    "launchApplication",
 ];
 const DEVICE_ACCESS: [&str; 4] = ["nusb::", "objc2_io_kit", "IOServiceOpen", "/Volumes"];
 
@@ -133,10 +139,14 @@ fn the_real_mac_is_made_in_one_place_and_never_by_a_test() {
     assert_eq!(count_in(&source, "RealMac::new("), once("service.rs"));
     assert_eq!(count_in(&source, "SleepSwitch::real("), once("mac/mod.rs"));
     assert_eq!(count_in(&source, "Command::new("), once("mac/programs.rs"));
+    let terminals = once("opening/terminals.rs");
+    assert_eq!(count_in(&source, "/usr/bin/open\""), terminals);
+    assert_eq!(count_in(&source, "osascript"), terminals);
     assert_eq!(
         count_in(&source, "programs::start"),
         BTreeMap::from([
             ("mac/launch.rs".to_owned(), 1),
+            ("mac/opener.rs".to_owned(), 1),
             ("mac/switch.rs".to_owned(), 1),
         ])
     );

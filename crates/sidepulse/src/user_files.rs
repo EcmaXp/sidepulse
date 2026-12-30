@@ -73,6 +73,10 @@ impl UserFiles {
         sockets
     }
 
+    pub fn resume_requests(&self) -> PathBuf {
+        self.state.join("resume")
+    }
+
     pub fn hook_log(&self, provider: &str) -> PathBuf {
         self.state.join(format!("{provider}.jsonl"))
     }

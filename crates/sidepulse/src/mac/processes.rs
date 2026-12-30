@@ -1,8 +1,20 @@
-use std::ffi::{c_int, c_void};
-use std::mem::size_of;
+use std::ffi::{CStr, c_char, c_int, c_void};
+use std::mem::{self, size_of};
 use std::ptr;
 
+use nix::unistd::getuid;
 use sidepulse_core::ProcessInfo;
+
+use crate::opening::{ProcessTable, TerminalOwner};
+
+unsafe extern "C" {
+    fn devname_r(
+        device: libc::dev_t,
+        kind: libc::mode_t,
+        name: *mut c_char,
+        length: c_int,
+    ) -> *mut c_char;
+}
 
 const SHORT_INFO: c_int = 13;
 const MAX_ANCESTORS: usize = 10;
@@ -98,9 +110,56 @@ fn process_info(pid: u32) -> Option<ProcessInfo> {
     })
 }
 
+fn terminal_name(device: u32) -> Option<String> {
+    let mut name = [0; 128];
+    let length = c_int::try_from(name.len()).ok()?;
+    let device = libc::dev_t::from_ne_bytes(device.to_ne_bytes());
+    let found = unsafe { devname_r(device, libc::S_IFCHR, name.as_mut_ptr(), length) };
+    if found.is_null() {
+        return None;
+    }
+    let name = unsafe { CStr::from_ptr(name.as_ptr()) };
+    Some(format!("/dev/{}", name.to_str().ok()?))
+}
+
+pub struct RunningProcesses;
+
+impl ProcessTable for RunningProcesses {
+    fn ancestry(&self, pid: u32) -> Vec<ProcessInfo> {
+        ancestry(pid)
+    }
+
+    fn terminal_owner(&self, pid: u32) -> Option<TerminalOwner> {
+        let mut info: libc::proc_bsdinfo = unsafe { mem::zeroed() };
+        let size = c_int::try_from(size_of::<libc::proc_bsdinfo>()).ok()?;
+        let count = unsafe {
+            libc::proc_pidinfo(
+                c_int::try_from(pid).ok()?,
+                libc::PROC_PIDTBSDINFO,
+                0,
+                (&raw mut info).cast::<c_void>(),
+                size,
+            )
+        };
+        if count != size {
+            return None;
+        }
+        let started_ms = info.pbi_start_tvsec * 1000 + info.pbi_start_tvusec / 1000;
+        Some(TerminalOwner {
+            is_ours: info.pbi_uid == getuid().as_raw(),
+            tty: terminal_name(info.e_tdev)?,
+            started_ms: i64::try_from(started_ms).ok()?,
+        })
+    }
+}
+
 pub fn ancestry_of_this_process() -> Vec<ProcessInfo> {
+    ancestry(std::os::unix::process::parent_id())
+}
+
+fn ancestry(first: u32) -> Vec<ProcessInfo> {
     let mut found: Vec<ProcessInfo> = Vec::new();
-    let mut next = std::os::unix::process::parent_id();
+    let mut next = first;
     while next > 1 && found.len() < MAX_ANCESTORS && found.iter().all(|info| info.pid != next) {
         let Some(info) = process_info(next) else {
             break;
@@ -123,6 +182,19 @@ mod tests {
         assert_eq!(arguments, ["/opt/my tool", "--flag"]);
         assert!(parsed_arguments(&data[..3]).is_none());
         assert!(parsed_arguments(b"\x01\0\0\0/bin/tool").is_none());
+    }
+
+    #[test]
+    fn a_process_has_an_owner_and_a_start_and_no_terminal_without_a_name() {
+        let own = RunningProcesses.ancestry(std::process::id());
+        assert_eq!(own[0].pid, std::process::id());
+        if let Some(owner) = RunningProcesses.terminal_owner(std::process::id()) {
+            assert!(owner.is_ours);
+            assert!(owner.tty.starts_with("/dev/"));
+            assert!(owner.started_ms > 1_700_000_000_000);
+        }
+        assert!(RunningProcesses.terminal_owner(u32::MAX).is_none());
+        assert_eq!(terminal_name(0xffff_ffff), None);
     }
 
     #[test]
