@@ -5,11 +5,11 @@
 //! the installed implementation until the delivery gates are met.
 
 mod audit;
+mod hook;
 mod model;
-mod monitor;
 mod origin;
 mod protocol;
-mod provider;
+mod python_json;
 mod relay;
 mod session;
 mod setup;
@@ -34,11 +34,15 @@ pub use setup::{DiagnosticFormat, DiagnosticsStatus, HookSetupStatus, ProviderHo
 pub use text::{casefolded, python_lines, python_round, python_time};
 
 pub use audit::{AUDIT_COLUMNS, export_status_audit, status_audit_record};
+pub use hook::{
+    JunieSession, Producer, SessionFacts, canonical_event_name, event_of_line, hook_line,
+    hook_report, is_truthy, mode_of_event, normalize_antigravity_payload, normalize_cursor_payload,
+    parse_hook_line, route_provider, status_of_event,
+};
 pub use model::{AgentMode, AgentStatus, AggregateStatus, HookEvent, MonitorSnapshot};
-pub use monitor::{Monitor, MonitoringPolicy, mode_for_event};
 pub use origin::{
-    AgentOrigin, ProcessInfo, origin_from_environment, origin_from_processes,
-    origin_from_terminal_environment, origin_label_from_payload,
+    AgentOrigin, ProcessInfo, detect_origin, is_junie_process, origin_from_environment,
+    origin_from_processes, origin_from_terminal_environment, origin_label_from_payload,
 };
 pub use protocol::{
     AgentAnimationState, AgentListSettingsPatch, AnimationChoice, BatterySettingsPatch,
@@ -46,10 +50,7 @@ pub use protocol::{
     RequestKind, ServerMessage, ServerPayload, SleepSettingsPatch, VirtualDisplayFrame,
     VirtualDisplaySettingsPatch,
 };
-pub use provider::{
-    canonical_event_name, format_hook_payload, infer_hook_provider, normalize_cursor_payload,
-    parse_log_line,
-};
+pub use python_json::python_json;
 pub use relay::{RelayEvent, parse_relay_message};
 pub use session::{
     SessionAction, SessionOpenOption, SessionTarget, TerminalSessionHints,

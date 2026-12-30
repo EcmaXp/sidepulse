@@ -1,10 +1,14 @@
+pub mod agents;
 pub mod awake;
+pub mod client;
 pub mod clock;
 pub mod codex_log;
 pub mod devices;
 pub mod endpoint;
 pub mod files;
+pub mod herdr;
 pub mod history;
+pub mod hook;
 pub mod log;
 #[cfg(target_os = "macos")]
 pub mod mac;
@@ -13,6 +17,7 @@ pub mod rehearsal;
 pub mod runtime;
 pub mod server;
 pub mod service;
+pub mod session_files;
 pub mod settings;
 pub mod stop;
 pub mod user_files;

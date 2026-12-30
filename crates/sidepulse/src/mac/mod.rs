@@ -1,11 +1,14 @@
 mod assertion;
 mod events;
 mod hardware;
+mod processes;
 mod registry;
 mod sensors;
 mod smc;
 pub mod switch;
 mod uncached;
+
+pub use processes::ancestry_of_this_process;
 
 use std::path::Path;
 use std::sync::Arc;

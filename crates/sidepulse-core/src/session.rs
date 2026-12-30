@@ -323,14 +323,16 @@ pub fn preferred_session_action(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Monitor, parse_log_line};
+    use crate::hook::test_status;
     use serde_json::json;
 
     #[test]
     fn session_targets_escape_urls_and_keep_terminal_arguments_separate() {
-        let mut monitor = Monitor::default();
-        let event = parse_log_line("claude", &json!({"hook_event_name":"PreToolUse","session_id":"a&b '雪'","cwd":"/tmp/project's folder"}).to_string()).unwrap();
-        let status = monitor.ingest(&event).unwrap();
+        let (_, status) = test_status(
+            "claude",
+            json!({"hook_event_name":"PreToolUse","session_id":"a&b '雪'","cwd":"/tmp/project's folder"}),
+        );
+        let status = &status;
         let options = session_open_options(status, "/home/test");
         assert_eq!(options.len(), 3);
         let SessionTarget::Terminal { args, cwd, .. } = &options[1].target else {
@@ -352,9 +354,10 @@ mod tests {
 
     #[test]
     fn captured_terminal_titles_keep_session_markers_and_old_targets_still_decode() {
-        let mut monitor = Monitor::default();
-        let event = parse_log_line("grok", &json!({"hook_event_name":"PreToolUse", "session_id":"grok-session", "cwd":"/Users/pero/pgit/sdstatus_bitbang"}).to_string()).unwrap();
-        let mut status = monitor.ingest(&event).unwrap().clone();
+        let (_, mut status) = test_status(
+            "grok",
+            json!({"hook_event_name":"PreToolUse", "session_id":"grok-session", "cwd":"/Users/pero/pgit/sdstatus_bitbang"}),
+        );
         status.display_name = "sdstatus_bitbang: all good (grok-ses)".into();
         let hints = terminal_hints(&status);
         assert_eq!(
@@ -368,14 +371,10 @@ mod tests {
     }
     #[test]
     fn origin_preferences_precede_provider_settings_and_unavailable_choices_fall_back() {
-        let mut monitor = Monitor::default();
-        let event = parse_log_line(
+        let (_, mut status) = test_status(
             "codex",
-            &json!({"hook_event_name":"UserPromptSubmit","session_id":"s","origin":"Codex CLI"})
-                .to_string(),
-        )
-        .unwrap();
-        let mut status = monitor.ingest(&event).unwrap().clone();
+            json!({"hook_event_name":"UserPromptSubmit","session_id":"s","origin":"Codex CLI"}),
+        );
         status.origin = Some("Codex CLI".into());
         let options = session_open_options(&status, "/home/test");
         let settings =

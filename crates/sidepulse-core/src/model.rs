@@ -85,6 +85,7 @@ pub struct HookEvent {
     pub tool_name: Option<String>,
     pub message: Option<String>,
     pub origin: Option<String>,
+    pub t3_link: Option<String>,
 }
 
 impl HookEvent {

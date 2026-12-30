@@ -1,7 +1,7 @@
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 
-use crate::{AgentStatus, HookEvent};
+use crate::{AgentStatus, HookEvent, python_json, python_time};
 use std::io::{self, BufRead, Write};
 
 pub const AUDIT_COLUMNS: [&str; 14] = [
@@ -113,38 +113,32 @@ pub fn export_status_audit(
     Ok(events)
 }
 
-/// The existing JSONL audit schema consumed by the Python CLI and exports.
 pub fn status_audit_record(
     event: &HookEvent,
     status: Option<&AgentStatus>,
     audited_at: DateTime<Utc>,
 ) -> Value {
-    let status_mode = status
-        .and_then(|status| serde_json::to_value(status.mode).ok())
-        .and_then(|mode| mode.as_str().map(str::to_owned))
-        .unwrap_or_default();
     let raw_message = ["message", "last_assistant_message", "prompt"]
-        .iter()
-        .find_map(|key| event.raw.get(*key).and_then(Value::as_str))
-        .unwrap_or("");
-    let message = event.message.as_deref().unwrap_or(raw_message);
-    let raw_preview = serde_json::to_string(&event.raw).unwrap_or_default();
+        .into_iter()
+        .filter_map(|key| event.raw[key].as_str())
+        .find(|text| !text.trim().is_empty());
+    let message = event.message.as_deref().or(raw_message).unwrap_or_default();
+    let origin = status.and_then(|status| status.origin.as_ref());
     json!({
         "audited_at": audited_at.format("%Y-%m-%dT%H:%M:%SZ").to_string(),
-        "logged_at": event.logged_at.to_rfc3339_opts(SecondsFormat::AutoSi, false),
+        "logged_at": python_time(event.logged_at),
         "provider": event.provider,
         "hook_event": event.event_name,
-        "status": status_mode,
+        "status": status.map_or("", |status| status.mode.key()),
         "status_label": status.map_or("", |status| status.mode.label()),
-        "origin": status.and_then(|status| status.origin.as_deref())
-            .or(event.origin.as_deref()).unwrap_or(""),
+        "origin": origin.or(event.origin.as_ref()).map_or("", String::as_str),
         "display_name": status.map_or("", |status| status.display_name.as_str()),
-        "session_id": event.session_id.as_deref().unwrap_or(""),
+        "session_id": event.session_id.as_deref().unwrap_or_default(),
         "agent_id": event.status_key(),
-        "cwd": event.cwd.as_deref().unwrap_or(""),
-        "tool_name": event.tool_name.as_deref().unwrap_or(""),
+        "cwd": event.cwd.as_deref().unwrap_or_default(),
+        "tool_name": event.tool_name.as_deref().unwrap_or_default(),
         "message": truncate_preview(message, 240),
-        "raw_preview": truncate_preview(&raw_preview, 2000),
+        "raw_preview": truncate_preview(&python_json(&event.raw), 2000),
     })
 }
 
@@ -162,7 +156,7 @@ fn truncate_preview(text: &str, limit: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Monitor, parse_log_line};
+    use crate::hook::test_status;
 
     #[test]
     fn debug_exports_preserve_columns_quotes_unicode_and_escape_html() {
@@ -190,14 +184,12 @@ mod tests {
 
     #[test]
     fn audit_record_uses_legacy_fields_and_preview_limits() {
-        let event = parse_log_line(
+        let (event, status) = test_status(
             "claude",
-            r#"{"logged_at":"2026-09-26T12:00:00Z","hook_event_name":"Stop","session_id":"s1","message":"done"}"#,
-        )
-        .unwrap();
-        let mut monitor = Monitor::default();
-        let status = monitor.ingest(&event).unwrap();
-        let row = status_audit_record(&event, Some(status), event.logged_at);
+            json!({"logged_at": "2026-09-26T12:00:00Z", "hook_event_name": "Stop",
+                "session_id": "s1", "message": "done"}),
+        );
+        let row = status_audit_record(&event, Some(&status), event.logged_at);
         assert_eq!(row["provider"], "claude");
         assert_eq!(row["status"], "completed");
         assert_eq!(row["status_label"], "Completed");

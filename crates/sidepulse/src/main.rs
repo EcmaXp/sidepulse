@@ -1,3 +1,5 @@
+mod cli;
+
 use std::env;
 use std::io;
 use std::path::PathBuf;
@@ -86,6 +88,14 @@ fn start(run: RunArgs) -> io::Result<()> {
 }
 
 fn main() -> ExitCode {
+    let arguments: Vec<String> = env::args_os()
+        .skip(1)
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    if arguments.first().is_some_and(|word| word == "hook-log") {
+        cli::hook_log::run(&arguments[1..]);
+        return ExitCode::SUCCESS;
+    }
     let Command::Service {
         action: ServiceAction::Run(run),
     } = Cli::parse().command;

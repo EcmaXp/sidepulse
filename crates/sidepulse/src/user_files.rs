@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process;
 
 use crate::endpoint::socket_in;
@@ -13,6 +13,8 @@ pub struct UserFiles {
     state: PathBuf,
     config: PathBuf,
     cache: PathBuf,
+    plugins: PathBuf,
+    home: PathBuf,
 }
 
 impl UserFiles {
@@ -29,11 +31,36 @@ impl UserFiles {
             state: folder("XDG_STATE_HOME", ".local/state").join(FOLDER),
             config: folder("XDG_CONFIG_HOME", ".config").join(FOLDER),
             cache: home.join(".cache/sidepulse"),
+            plugins: folder("XDG_CONFIG_HOME", ".config").join("opencode/plugins"),
+            home,
         })
     }
 
     pub fn socket(&self) -> PathBuf {
         socket_in(&self.state)
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    pub fn sockets(&self) -> Vec<PathBuf> {
+        let default = socket_in(&self.home.join(".local/state").join(FOLDER));
+        let mut sockets = vec![self.socket(), default];
+        sockets.dedup();
+        sockets
+    }
+
+    pub fn hook_log(&self, provider: &str) -> PathBuf {
+        self.state.join(format!("{provider}.jsonl"))
+    }
+
+    pub fn audit(&self) -> PathBuf {
+        self.state.join("event-status.jsonl")
+    }
+
+    pub fn opencode_plugin(&self) -> PathBuf {
+        self.plugins.join("sidepulse.ts")
     }
 
     pub fn sleep_marker(&self) -> PathBuf {
@@ -80,7 +107,7 @@ fn is_id(text: &str) -> bool {
     digits == 32 && dashes + digits == text.len()
 }
 
-fn new_id() -> io::Result<String> {
+pub fn new_id() -> io::Result<String> {
     let mut bytes = [0; 16];
     File::open("/dev/urandom")?.read_exact(&mut bytes)?;
     bytes[6] = bytes[6] & 0x0f | 0x40;

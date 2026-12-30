@@ -170,6 +170,14 @@ fn the_files_are_where_python_keeps_them() {
     ]);
     let moved = moved.unwrap();
     assert_eq!(
+        moved.sockets(),
+        [
+            PathBuf::from("/s/sidepulse/agent-monitor/program-status.sock"),
+            state.join("program-status.sock"),
+        ]
+    );
+    assert_eq!(home.sockets(), [state.join("program-status.sock")]);
+    assert_eq!(
         moved.history(),
         Path::new("/s/sidepulse/agent-monitor/status-history.jsonl")
     );
