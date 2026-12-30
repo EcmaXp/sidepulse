@@ -302,5 +302,29 @@
 {"mode": "working", "style": "custom", "custom": "BRIGHTNESS 3\n#010203", "led_count": 8, "brightness": 0, "program": "brightness 0\n#010203"},
 {"mode": "working", "style": "custom", "custom": "BRIGHTNESS 3\n#010203", "led_count": 8, "brightness": 16, "program": "brightness 0\n#010203"},
 {"mode": "working", "style": "custom", "custom": "BRIGHTNESS 3\n#010203", "led_count": 8, "brightness": 127, "program": "brightness 1\n#010203"},
-{"mode": "working", "style": "custom", "custom": "BRIGHTNESS 3\n#010203", "led_count": 8, "brightness": 255, "program": "brightness 3\n#010203"}
+{"mode": "working", "style": "custom", "custom": "BRIGHTNESS 3\n#010203", "led_count": 8, "brightness": 255, "program": "brightness 3\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness 300\n#010203", "led_count": 2, "brightness": 0, "program": "brightness 0\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness 300\n#010203", "led_count": 2, "brightness": 16, "program": "brightness 16\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness 300\n#010203", "led_count": 2, "brightness": 127, "program": "brightness 127\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness 300\n#010203", "led_count": 2, "brightness": 255, "program": "brightness 255\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness 300\n#010203", "led_count": 8, "brightness": 0, "program": "brightness 0\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness 300\n#010203", "led_count": 8, "brightness": 16, "program": "brightness 16\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness 300\n#010203", "led_count": 8, "brightness": 127, "program": "brightness 127\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness 300\n#010203", "led_count": 8, "brightness": 255, "program": "brightness 255\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness +3\n#010203", "led_count": 2, "brightness": 0, "program": "brightness 0\nbrightness +3\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness +3\n#010203", "led_count": 2, "brightness": 16, "program": "brightness 16\nbrightness +3\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness +3\n#010203", "led_count": 2, "brightness": 127, "program": "brightness 127\nbrightness +3\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness +3\n#010203", "led_count": 2, "brightness": 255, "program": "brightness +3\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness +3\n#010203", "led_count": 8, "brightness": 0, "program": "brightness 0\nbrightness +3\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness +3\n#010203", "led_count": 8, "brightness": 16, "program": "brightness 16\nbrightness +3\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness +3\n#010203", "led_count": 8, "brightness": 127, "program": "brightness 127\nbrightness +3\n#010203"},
+{"mode": "working", "style": "custom", "custom": "brightness +3\n#010203", "led_count": 8, "brightness": 255, "program": "brightness +3\n#010203"},
+{"mode": "working", "style": "custom", "custom": "#010203\r brightness 9 \r\n#040506 off\n", "led_count": 2, "brightness": 0, "program": "#010203\nbrightness 0\n#040506\noff"},
+{"mode": "working", "style": "custom", "custom": "#010203\r brightness 9 \r\n#040506 off\n", "led_count": 2, "brightness": 16, "program": "#010203\nbrightness 1\n#040506\noff"},
+{"mode": "working", "style": "custom", "custom": "#010203\r brightness 9 \r\n#040506 off\n", "led_count": 2, "brightness": 127, "program": "#010203\nbrightness 4\n#040506\noff"},
+{"mode": "working", "style": "custom", "custom": "#010203\r brightness 9 \r\n#040506 off\n", "led_count": 2, "brightness": 255, "program": "#010203\nbrightness 9\n#040506\noff"},
+{"mode": "working", "style": "custom", "custom": "#010203\r brightness 9 \r\n#040506 off\n", "led_count": 8, "brightness": 0, "program": "#010203\nbrightness 0\n#040506\noff"},
+{"mode": "working", "style": "custom", "custom": "#010203\r brightness 9 \r\n#040506 off\n", "led_count": 8, "brightness": 16, "program": "#010203\nbrightness 1\n#040506\noff"},
+{"mode": "working", "style": "custom", "custom": "#010203\r brightness 9 \r\n#040506 off\n", "led_count": 8, "brightness": 127, "program": "#010203\nbrightness 4\n#040506\noff"},
+{"mode": "working", "style": "custom", "custom": "#010203\r brightness 9 \r\n#040506 off\n", "led_count": 8, "brightness": 255, "program": "#010203\nbrightness 9\n#040506\noff"}
 ]

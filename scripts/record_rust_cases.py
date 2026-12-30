@@ -33,6 +33,9 @@ CUSTOM_PROGRAMS = (
     "off\\n#FF00FF",
     "brightness 100\n#FF00FF 200ms ease\nrepeat",
     "BRIGHTNESS 3\n#010203",
+    "brightness 300\n#010203",
+    "brightness +3\n#010203",
+    "#010203\r brightness 9 \r\n#040506\N{LINE SEPARATOR}off\n",
 )
 
 
@@ -85,22 +88,24 @@ def battery_program_cases() -> list[dict]:
         {"is_plugged": False, "is_charging": False, "is_charged": False, "adapter_watts": 0},
         {"is_plugged": True, "is_charging": True, "is_charged": False, "adapter_watts": 30},
         {"is_plugged": True, "is_charging": True, "is_charged": False, "adapter_watts": 140},
+        {"is_plugged": True, "is_charging": True, "is_charged": False, "adapter_watts": 60},
         {"is_plugged": True, "is_charging": False, "is_charged": True, "adapter_watts": 96},
     )
     return [
         {
             **state,
             "percent": percent,
+            "full_charge_watts": baseline,
             "led_count": led_count,
             "brightness": brightness,
             "program": program_for_battery(
-                BatterySnapshot(percent=percent, **state),
+                BatterySnapshot(percent=percent, full_charge_watts=baseline, **state),
                 led_count=led_count,
                 brightness=brightness,
             ),
         }
-        for percent, state, led_count, brightness in product(
-            range(0, 101, 3), states, LED_COUNTS, (16, 255)
+        for percent, state, baseline, led_count, brightness in product(
+            range(0, 101, 5), states, (96, 100), LED_COUNTS, (16, 255)
         )
     ]
 
@@ -123,17 +128,18 @@ def main() -> int:
     check = parser.parse_args().check
     changed = 0
     for path, record in RECORDS.items():
-        cases = record()
+        name = path.relative_to(CRATES)
+        answers = document(record())
         if check:
-            recorded = json.loads(path.read_text()) if path.exists() else []
-            differing = sum(case not in recorded for case in cases)
-            if differing or len(cases) != len(recorded):
+            recorded = path.read_text(encoding="utf-8") if path.exists() else ""
+            if answers != recorded:
                 changed += 1
-                print(f"{path.relative_to(CRATES)}: {differing} of {len(cases)} cases differ")
+                new = set(answers.split("\n")) - set(recorded.split("\n"))
+                print(f"{name}: {len(new)} answers are new or different")
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(document(cases), encoding="utf-8")
-        print(f"{path.relative_to(CRATES)}: {len(cases)} cases")
+        path.write_text(answers, encoding="utf-8")
+        print(f"{name}: {answers.count(chr(10)) - 2} cases")
     return 1 if changed else 0
 
 

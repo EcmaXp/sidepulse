@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use sidepulse_core::AgentMode;
+use sidepulse_core::{AgentMode, python_lines};
 
 pub mod animations;
 pub mod battery;
@@ -119,7 +119,7 @@ pub fn validate_led_text(text: &str) -> io::Result<()> {
             "LED program exceeds 512 bytes",
         ));
     }
-    if text.lines().count() > MAX_LED_LINES {
+    if python_lines(text).len() > MAX_LED_LINES {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "LED program exceeds 20 lines",
@@ -259,19 +259,22 @@ fn normalized_name(name: &str) -> String {
         .collect()
 }
 
+fn authored_brightness(line: &str) -> Option<u8> {
+    let mut parts = line.split_whitespace();
+    let key = parts.next()?;
+    let digits = parts.next()?;
+    let is_setting = key.eq_ignore_ascii_case("brightness")
+        && digits.bytes().all(|byte| byte.is_ascii_digit())
+        && parts.next().is_none();
+    is_setting.then(|| digits.parse().unwrap_or(u8::MAX))
+}
+
 pub fn apply_brightness(program: &str, brightness: u8) -> String {
     let mut found = false;
-    let lines: Vec<_> = program
-        .lines()
+    let lines: Vec<_> = python_lines(program)
+        .into_iter()
         .map(|line| {
-            let trimmed = line.trim();
-            let mut parts = trimmed.split_whitespace();
-            if parts
-                .next()
-                .is_some_and(|key| key.eq_ignore_ascii_case("brightness"))
-                && let Some(value) = parts.next().and_then(|value| value.parse::<u8>().ok())
-                && parts.next().is_none()
-            {
+            if let Some(value) = authored_brightness(line) {
                 found = true;
                 let scaled =
                     ((u16::from(value) * u16::from(brightness)) as f64 / 255.0).round() as u8;

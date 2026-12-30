@@ -62,7 +62,7 @@ fn battery_programs_match_the_python_program() {
                 is_charging: case["is_charging"].as_bool().unwrap(),
                 is_charged: case["is_charged"].as_bool().unwrap(),
                 adapter_watts: number(case, "adapter_watts") as f64,
-                full_charge_watts: 100.0,
+                full_charge_watts: number(case, "full_charge_watts") as f64,
             },
             number(case, "led_count") as usize,
             360,
