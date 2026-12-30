@@ -2,7 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const LINKED_CRATES: [&str; 3] = ["sidepulse", "sidepulse-core", "sidepulse-device"];
+const LINKED_CRATES: [&str; 4] = [
+    "sidepulse",
+    "sidepulse-core",
+    "sidepulse-device",
+    "sidepulse-status-bar",
+];
 const FORBIDDEN_CRATES: [&str; 2] = ["sidepulse-helpers", "sidepulse-platform"];
 const PROGRAM_STARTS: [&str; 18] = [
     "process::Command",
@@ -179,6 +184,38 @@ fn the_real_mac_is_made_in_one_place_and_never_by_a_test() {
         "--act",
         "service::act",
         "rehearse(",
+    ] {
+        assert_eq!(count_in(&tests, word), BTreeMap::new(), "{word}");
+    }
+}
+
+#[test]
+fn the_menu_bar_starts_programs_and_opens_links_in_one_place_each() {
+    let source = crates_folder().join("sidepulse-status-bar/src");
+    let once = |file: &str| BTreeMap::from([(file.to_owned(), 1)]);
+    assert_eq!(count_in(&source, " launch_control("), once("perform.rs"));
+    assert_eq!(count_in(&source, ".openURL("), once("desk.rs"));
+    assert_eq!(count_in(&source, "Err(become_agent("), once("main.rs"));
+    assert_eq!(count_in(&source, "app::run("), once("main.rs"));
+    assert_eq!(count_in(&source, ".stop(false)"), once("perform.rs"));
+    assert_eq!(count_in(&source, ".stop("), once("perform.rs"));
+    assert_eq!(count_in(&source, "context.stop_service("), once("app.rs"));
+    assert_eq!(
+        count_in(&source, "mac::launch("),
+        BTreeMap::from([("desk.rs".to_owned(), 1), ("perform.rs".to_owned(), 1)])
+    );
+    let tests = crates_folder().join("sidepulse-status-bar/tests");
+    for word in [
+        "\"run\"",
+        "app::run",
+        "MacDesk",
+        "NSStatusBar",
+        "runModal",
+        "launch_control",
+        "stop_service",
+        "StartService",
+        "OpenSettings",
+        "OpenSession",
     ] {
         assert_eq!(count_in(&tests, word), BTreeMap::new(), "{word}");
     }

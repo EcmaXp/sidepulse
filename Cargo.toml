@@ -6,6 +6,7 @@ members = [
   "crates/sidepulse-helpers",
   "crates/sidepulse-hook-config",
   "crates/sidepulse-platform",
+  "crates/sidepulse-status-bar",
 ]
 exclude = [
   "crates/sidepulse-cli",

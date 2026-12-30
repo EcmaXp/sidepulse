@@ -1,0 +1,29 @@
+[package]
+name = "sidepulse-status-bar"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+sidepulse = { path = "../sidepulse" }
+sidepulse-core = { path = "../sidepulse-core" }
+block2 = "0.6"
+ctrlc = { version = "3.5", features = ["termination"] }
+dispatch2 = { version = "0.3", default-features = false, features = ["alloc", "std"] }
+nix = { version = "0.31", features = ["user"] }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSAffineTransform", "NSAlert", "NSApplication", "NSAppearance", "NSAttributedString", "NSBezierPath", "NSButton", "NSCell", "NSColor", "NSControl", "NSFont", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSResponder", "NSRunningApplication", "NSSlider", "NSStatusBar", "NSStatusBarButton", "NSStatusItem", "NSStringDrawing", "NSView", "NSWindow", "NSWorkspace", "objc2-core-foundation", "objc2-core-graphics", "objc2-quartz-core", "NSAccessibility", "NSAccessibilityProtocols", "NSEvent", "NSText"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGContext", "CGImage"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "NSAffineTransform", "NSArray", "NSAttributedString", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSGeometry", "NSNotification", "NSObjCRuntime", "NSObject", "NSRunLoop", "NSString", "NSTimer", "NSURL", "NSValue"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "CAAnimation", "CALayer", "CAMediaTiming", "CAMediaTimingFunction", "CATransaction"] }
+chrono.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[[test]]
+name = "appkit"
+harness = false
