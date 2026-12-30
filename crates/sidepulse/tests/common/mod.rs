@@ -1,5 +1,8 @@
 #![allow(dead_code)]
 
+pub mod desk;
+pub mod home;
+
 use std::sync::{Arc, Mutex};
 
 use sidepulse::outputs::{Device, LedWriter, Outputs, SettingsStore};

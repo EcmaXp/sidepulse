@@ -16,8 +16,7 @@ const REQUEST_ID: &str = "00000000-0000-0000-0000-000000000007";
 fn cases() -> Vec<Value> {
     let committed = include_str!("../resources/parity/python-hooks.json");
     let text = match std::env::var("SIDEPULSE_RECORDED_CASES") {
-        Ok(folder) => fs::read_to_string(format!("{folder}/python-hooks.json"))
-            .unwrap_or_else(|_| committed.to_owned()),
+        Ok(folder) => fs::read_to_string(format!("{folder}/python-hooks.json")).unwrap(),
         Err(_) => committed.to_owned(),
     };
     serde_json::from_str(&text).unwrap()
