@@ -491,6 +491,9 @@ fn status_from_event(event: &HookEvent, metadata: &StatusMetadata) -> Option<Age
         message: event.message.clone(),
         origin: event.origin.clone().or_else(|| metadata.origin.clone()),
         stale: false,
+        seq: None,
+        session_link: None,
+        t3_link: None,
     })
 }
 
@@ -931,6 +934,9 @@ mod tests {
             message: None,
             origin: None,
             stale: false,
+            seq: None,
+            session_link: None,
+            t3_link: None,
         }]);
         let next = parse_log_line(
             "claude",

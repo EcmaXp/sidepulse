@@ -16,9 +16,22 @@ mod setup;
 mod sleep;
 mod text;
 
+mod names;
+mod program_snapshot;
+mod program_state;
+mod program_update;
+
+pub use names::{display_name, project_name, truncate_text};
+pub use program_state::{Ack, Moment, PendingApproval, ProgramState};
+pub use program_update::{
+    Context, MAX_BYTES, State, Status, StatusError, StatusResult, Update, hook_scope,
+    is_herdr_scope, is_integrated_session, is_t3_link, validate_context, validate_status,
+    validate_update,
+};
+
 pub use setup::{DiagnosticFormat, DiagnosticsStatus, HookSetupStatus, ProviderHookStatus};
 
-pub use text::python_lines;
+pub use text::{python_lines, python_round, python_time};
 
 pub use audit::{AUDIT_COLUMNS, export_status_audit, status_audit_record};
 pub use model::{AgentMode, AgentStatus, AggregateStatus, HookEvent, MonitorSnapshot};

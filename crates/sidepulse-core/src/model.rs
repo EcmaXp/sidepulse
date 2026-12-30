@@ -2,6 +2,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::{python_round, python_time};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentMode {
@@ -112,23 +114,30 @@ pub struct AgentStatus {
     pub origin: Option<String>,
     #[serde(default)]
     pub stale: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_link: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub t3_link: Option<String>,
 }
 
 impl AgentStatus {
     pub fn age_seconds(&self, now: DateTime<Utc>) -> f64 {
-        ((now - self.updated_at).num_milliseconds() as f64 / 1000.0).max(0.0)
+        let micros = now.timestamp_micros() - self.updated_at.timestamp_micros();
+        (micros as f64 / 1e6).max(0.0)
     }
 
-    pub fn legacy_json(&self, now: DateTime<Utc>) -> Value {
-        serde_json::json!({
+    pub fn to_json(&self, now: DateTime<Utc>) -> Value {
+        let mut row = serde_json::json!({
             "provider": self.provider,
             "agent_id": self.agent_id,
             "display_name": self.display_name,
             "mode": self.mode,
             "mode_label": self.mode.label(),
             "priority": self.mode.priority(),
-            "updated_at": self.updated_at.to_rfc3339(),
-            "age_seconds": (self.age_seconds(now) * 1000.0).round() / 1000.0,
+            "updated_at": python_time(self.updated_at),
+            "age_seconds": python_round(self.age_seconds(now), 3),
             "event_name": self.event_name,
             "session_id": self.session_id,
             "cwd": self.cwd,
@@ -136,7 +145,17 @@ impl AgentStatus {
             "message": self.message,
             "origin": self.origin,
             "stale": self.stale,
-        })
+        });
+        for (key, value) in [
+            ("seq", self.seq.map(Value::from)),
+            ("session_link", self.session_link.clone().map(Value::from)),
+            ("t3_link", self.t3_link.clone().map(Value::from)),
+        ] {
+            if let Some(value) = value {
+                row[key] = value;
+            }
+        }
+        row
     }
 }
 

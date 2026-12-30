@@ -1,3 +1,18 @@
+use chrono::{DateTime, Timelike, Utc};
+
+pub fn python_time(time: DateTime<Utc>) -> String {
+    let format = if time.nanosecond() / 1000 == 0 {
+        "%Y-%m-%dT%H:%M:%S+00:00"
+    } else {
+        "%Y-%m-%dT%H:%M:%S%.6f+00:00"
+    };
+    time.format(format).to_string()
+}
+
+pub fn python_round(value: f64, digits: usize) -> f64 {
+    format!("{value:.digits$}").parse().unwrap_or(value)
+}
+
 fn is_line_break(ch: char) -> bool {
     matches!(
         ch,
@@ -27,6 +42,21 @@ pub fn python_lines(text: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_time_shows_its_fraction_only_when_it_has_one() {
+        let whole = DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+        assert_eq!(python_time(whole), "2023-11-14T22:13:20+00:00");
+        let part = DateTime::from_timestamp(1_700_000_000, 12_000_000).unwrap();
+        assert_eq!(python_time(part), "2023-11-14T22:13:20.012000+00:00");
+    }
+
+    #[test]
+    fn a_half_rounds_by_the_exact_value_of_the_float() {
+        assert_eq!(python_round(0.0625, 3), 0.062);
+        assert_eq!(python_round(1.0005, 3), 1.0);
+        assert_eq!(python_round(2.0015, 3), 2.002);
+    }
 
     #[test]
     fn every_line_break_of_python_ends_a_line() {
