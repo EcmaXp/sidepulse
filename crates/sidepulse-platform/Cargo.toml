@@ -10,3 +10,5 @@ sidepulse-core = { path = "../sidepulse-core" }
 base64 = "0.22"
 tempfile = "3"
 
+[lints.clippy]
+disallowed_methods = "allow"

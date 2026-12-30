@@ -1,0 +1,112 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const LINKED_CRATES: [&str; 3] = ["sidepulse", "sidepulse-core", "sidepulse-device"];
+const FORBIDDEN_CRATES: [&str; 2] = ["sidepulse-helpers", "sidepulse-platform"];
+const PROGRAM_STARTS: [&str; 12] = [
+    "process::Command",
+    "Command::new",
+    "posix_spawn",
+    "execv",
+    "libc::system",
+    "fork(",
+    "pmset\"",
+    "sudo\"",
+    "caffeinate\"",
+    "ioreg\"",
+    "system_profiler\"",
+    "launchctl\"",
+];
+const DEVICE_ACCESS: [&str; 4] = ["nusb::", "objc2_io_kit", "IOServiceOpen", "/Volumes"];
+
+fn crates_folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            sources(&path, found);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            found.push(path);
+        }
+    }
+}
+
+fn program_text(path: &Path) -> String {
+    let text = fs::read_to_string(path).unwrap();
+    let end = text.find("#[cfg(test)]").unwrap_or(text.len());
+    text[..end].to_owned()
+}
+
+fn uses_outside_mac(words: &[&str]) -> Vec<String> {
+    let mut uses = Vec::new();
+    for name in LINKED_CRATES {
+        let source = crates_folder().join(name).join("src");
+        let mut files = Vec::new();
+        sources(&source, &mut files);
+        assert!(!files.is_empty());
+        for path in files {
+            let inner = path.strip_prefix(&source).unwrap();
+            if name == "sidepulse" && inner.starts_with("mac") {
+                continue;
+            }
+            let text = program_text(&path);
+            for word in words {
+                if text.contains(word) {
+                    uses.push(format!("{name}/{}: {word}", inner.display()));
+                }
+            }
+        }
+    }
+    uses
+}
+
+fn linked_packages(lock: &str, root: &str) -> BTreeSet<String> {
+    let mut needs: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for package in lock.split("[[package]]").skip(1) {
+        let quoted = |line: &str| line.split('"').nth(1).unwrap_or_default().to_owned();
+        let name = quoted(
+            package
+                .lines()
+                .find(|line| line.starts_with("name"))
+                .unwrap(),
+        );
+        let dependencies = package
+            .lines()
+            .filter(|line| line.starts_with(" \""))
+            .map(|line| quoted(line).split(' ').next().unwrap().to_owned());
+        needs.entry(name).or_default().extend(dependencies);
+    }
+    let mut linked = BTreeSet::new();
+    let mut waiting = vec![root.to_owned()];
+    while let Some(name) = waiting.pop() {
+        if linked.insert(name.clone()) {
+            waiting.extend(needs[&name].iter().cloned());
+        }
+    }
+    linked
+}
+
+#[test]
+fn only_the_mac_module_starts_programs() {
+    assert_eq!(uses_outside_mac(&PROGRAM_STARTS), Vec::<String>::new());
+}
+
+#[test]
+fn only_the_mac_module_reaches_devices_and_the_registry() {
+    assert_eq!(uses_outside_mac(&DEVICE_ACCESS), Vec::<String>::new());
+}
+
+#[test]
+fn the_service_does_not_link_the_crates_that_start_programs() {
+    let lock = fs::read_to_string(crates_folder().join("../Cargo.lock")).unwrap();
+    let linked = linked_packages(&lock, "sidepulse");
+    assert!(linked.contains("sidepulse-device"));
+    for name in FORBIDDEN_CRATES {
+        assert!(lock.contains(&format!("name = \"{name}\"")));
+        assert!(!linked.contains(name), "{name}");
+    }
+}

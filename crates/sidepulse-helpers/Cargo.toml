@@ -19,3 +19,6 @@ core-foundation = "0.10"
 core-foundation-sys = "0.8"
 libc = "0.2"
 ctrlc = { version = "3.5", features = ["termination"] }
+
+[lints.clippy]
+disallowed_methods = "allow"

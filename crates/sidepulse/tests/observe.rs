@@ -14,6 +14,7 @@ use tempfile::TempDir;
 
 const LIVE_SOCKET: &str = ".local/state/sidepulse/agent-monitor/program-status.sock";
 
+#[expect(clippy::disallowed_methods)]
 fn sidepulse(home: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sidepulse"));
     command
@@ -200,6 +201,7 @@ fn an_observer_collects_answers_writes_no_led_and_leaves_nothing_behind() {
     assert!(files_in(home.path()).is_empty());
 }
 
+#[expect(clippy::disallowed_methods)]
 #[test]
 fn a_termination_signal_ends_an_observer_cleanly() {
     let home = tempfile::tempdir().unwrap();

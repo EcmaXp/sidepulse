@@ -777,7 +777,6 @@ dependencies = [
  "sidepulse-core",
  "tempfile",
  "wasmi",
- "windows-sys",
 ]
 
 [[package]]

@@ -155,87 +155,6 @@ pub fn parse_ioreg_battery_plist(
     Ok(snapshot)
 }
 
-#[cfg(target_os = "macos")]
-pub fn read_battery_snapshot(full_charge_watts: Option<f64>) -> io::Result<BatterySnapshot> {
-    let output = bounded_command_output(
-        std::process::Command::new("ioreg").args(["-r", "-n", "AppleSmartBattery", "-a"]),
-        std::time::Duration::from_secs(2),
-    )?;
-    parse_ioreg_battery_plist(
-        &output,
-        full_charge_watts.unwrap_or_else(default_full_charge_watts),
-    )
-}
-
-#[cfg(target_os = "macos")]
-pub fn bounded_command_output(
-    command: &mut std::process::Command,
-    timeout: std::time::Duration,
-) -> io::Result<Vec<u8>> {
-    use std::io::Read;
-    use std::process::Stdio;
-    use std::time::Instant;
-
-    const LIMIT: u64 = 4 * 1024 * 1024;
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let output = child.stdout.take().expect("child stdout is piped");
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        output.take(LIMIT + 1).read_to_end(&mut bytes)?;
-        Ok::<_, io::Error>(bytes)
-    });
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Ok(status),
-            Err(error) => break Err(error),
-            Ok(None) if Instant::now() >= deadline => {
-                break Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "system query timed out",
-                ));
-            }
-            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)),
-        }
-    };
-    if status.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    let output = reader
-        .join()
-        .map_err(|_| io::Error::other("system query reader failed"))??;
-    if !status?.success() {
-        return Err(io::Error::other("system command failed"));
-    }
-    if output.len() as u64 > LIMIT {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "system query output exceeds limit",
-        ));
-    }
-    Ok(output)
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn read_battery_snapshot(full_charge_watts: Option<f64>) -> io::Result<BatterySnapshot> {
-    let mut snapshot = BatterySnapshot::default();
-    if let Some(state) = crate::battery_source::read_battery_state()? {
-        snapshot.percent = state.percent;
-        snapshot.is_plugged = state.is_plugged;
-        snapshot.is_charging = state.is_charging;
-        snapshot.is_charged = state.is_charged;
-        snapshot.battery_present = true;
-    }
-    if let Some(watts) = full_charge_watts.filter(|watts| watts.is_finite() && *watts > 0.0) {
-        snapshot.full_charge_watts = watts;
-    }
-    Ok(snapshot)
-}
-
 pub fn baseline_from_product_tree(text: &str) -> Option<f64> {
     static SOC: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#""product-soc-name"\s*=\s*<"([^"]+)">"#).unwrap());
@@ -260,52 +179,6 @@ fn model_baseline(model: &str, chip: &str) -> Option<f64> {
         }
     }
     None
-}
-
-#[cfg(target_os = "macos")]
-fn default_full_charge_watts() -> f64 {
-    static BASELINE: LazyLock<f64> = LazyLock::new(|| {
-        if let Ok(output) = bounded_command_output(
-            std::process::Command::new("ioreg").args([
-                "-p",
-                "IODeviceTree",
-                "-r",
-                "-d",
-                "1",
-                "-n",
-                "product",
-            ]),
-            std::time::Duration::from_secs(2),
-        ) && let Some(watts) = baseline_from_product_tree(&String::from_utf8_lossy(&output))
-        {
-            return watts;
-        }
-        if let Ok(output) = bounded_command_output(
-            std::process::Command::new("system_profiler").args(["SPHardwareDataType", "-json"]),
-            std::time::Duration::from_secs(3),
-        ) && let Ok(data) = serde_json::from_slice::<serde_json::Value>(&output)
-            && let Some(hardware) = data
-                .get("SPHardwareDataType")
-                .and_then(|value| value.get(0))
-        {
-            let chip = hardware
-                .get("chip_type")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("")
-                .to_lowercase();
-            let model = ["machine_name", "machine_model", "model_number"]
-                .iter()
-                .filter_map(|key| hardware.get(key).and_then(serde_json::Value::as_str))
-                .collect::<Vec<_>>()
-                .join(" ")
-                .to_lowercase();
-            if let Some(watts) = model_baseline(&model, &chip) {
-                return watts;
-            }
-        }
-        100.0
-    });
-    *BASELINE
 }
 
 fn snapshot_from_ioreg_props(props: &Dictionary) -> BatterySnapshot {
@@ -507,16 +380,5 @@ mod tests {
             Some(70.0)
         );
         assert_eq!(baseline_from_product_tree("MacBook Air"), None);
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn battery_query_timeout_terminates_the_child() {
-        let error = bounded_command_output(
-            std::process::Command::new("/bin/sleep").arg("2"),
-            std::time::Duration::from_millis(50),
-        )
-        .unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
     }
 }
