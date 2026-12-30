@@ -17,13 +17,13 @@ const DONE: u8 = 3;
 const LAST_STATE: u8 = 4;
 const LAST_ERROR: u8 = 8;
 const LAST_TARGET: u8 = 3;
-const RETRIES: usize = 3;
+const RETRIES: usize = 1;
 const STATUS_RETRIES: usize = 10;
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 const FINISH_INTERVAL: Duration = Duration::from_millis(20);
 const PROBE_LIMIT: Duration = Duration::from_secs(1);
 const ANSWER_LIMIT: Duration = Duration::from_secs(2);
-const FINISH_LIMIT: Duration = Duration::from_secs(30);
+const FINISH_LIMIT: Duration = Duration::from_secs(5);
 
 pub trait ControlFile {
     fn read_block(&mut self, block: usize) -> io::Result<Vec<u8>>;
@@ -257,5 +257,7 @@ pub fn write_program(
             break id;
         }
     };
-    channel.upload(program, transfer_id).map_err(refuse)
+    channel
+        .upload(program, transfer_id)
+        .map_err(WriteError::Uncertain)
 }

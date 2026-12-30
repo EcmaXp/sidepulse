@@ -332,3 +332,24 @@ fn devices_are_searched_only_after_a_change() {
     assert!(finder.changed_devices().is_none());
     assert!(finder.changed_devices().is_some());
 }
+
+#[test]
+fn a_pro_is_kept_alive_by_one_read_under_its_lock() {
+    let root = PathBuf::from("/mounts/SidePulse");
+    let desk = Desk {
+        volumes: vec![root.clone()],
+        files: HashMap::from([(root.join("STATUS.TXT"), "release_version 1".into())]),
+        ..Desk::default()
+    };
+    let device = find_devices(&desk).remove(0);
+    let log = Arc::clone(&desk.log);
+    log.lock().unwrap().clear();
+    let mut finder = Finder::new(Arc::new(desk), Box::new(|| false));
+    assert!(finder.keep_alive(&device).is_ok());
+    assert_eq!(
+        log.lock().unwrap().join("\n"),
+        "lock /mounts/SidePulse\nread /mounts/SidePulse/STATUS.TXT\nunlock"
+    );
+    let mut empty = Finder::new(Arc::new(Desk::default()), Box::new(|| false));
+    assert!(empty.keep_alive(&device).is_err());
+}

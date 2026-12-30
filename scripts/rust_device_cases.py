@@ -229,7 +229,7 @@ def pro_cases(count: int) -> list[dict]:
             mock.patch.object(read2me, "secrets", SimpleNamespace(randbelow=lambda _limit, numbers=numbers: next(numbers))),
         ):
             try:
-                pro.upload(program, "LEDS.LED")
+                pro.upload(program, "LEDS.LED", retries=1, completion_timeout=5)
                 is_written = True
             except (OSError, ValueError, RuntimeError):
                 is_written = False

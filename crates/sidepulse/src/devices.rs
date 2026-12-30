@@ -183,6 +183,35 @@ impl DeviceFinder for Finder {
     }
 }
 
+fn refused(error: impl ToString) -> WriteError {
+    WriteError::Refused(error.to_string())
+}
+
+fn send_to_dot(
+    hardware: &dyn Hardware,
+    address: DotAddress,
+    program: &[u8],
+) -> Result<(), WriteError> {
+    let mut pipe = hardware.open_dot(address).map_err(refused)?;
+    let mut random_id = || (hardware.random() >> 16) as u16;
+    usb::write_program(
+        pipe.as_mut(),
+        program,
+        hardware.clock().as_mut(),
+        &mut random_id,
+    )
+}
+
+fn send_to_pro(hardware: &dyn Hardware, volume: &Path, program: &[u8]) -> Result<(), WriteError> {
+    let mut file = hardware.open_control_file(volume).map_err(refused)?;
+    read2me::write_program(
+        file.as_mut(),
+        program,
+        hardware.clock().as_mut(),
+        &mut || hardware.random(),
+    )
+}
+
 pub struct Leds {
     hardware: Arc<dyn Hardware>,
     uncertain: HashMap<String, String>,
@@ -196,11 +225,11 @@ impl Leds {
         }
     }
 
-    fn write_dot(
+    fn send_once(
         &mut self,
-        address: Option<DotAddress>,
         target: &str,
         program: &str,
+        send: impl FnOnce(&dyn Hardware, &[u8]) -> Result<(), WriteError>,
     ) -> Result<(), String> {
         if self
             .uncertain
@@ -208,23 +237,11 @@ impl Leds {
             .is_some_and(|sent| sent == program)
         {
             return Err(
-                "Previous USB LED command has an uncertain result; automatic replay stopped."
-                    .into(),
+                "Previous LED command has an uncertain result; automatic replay stopped.".into(),
             );
         }
         self.uncertain.remove(target);
-        let address = address.ok_or("Cannot match the Dot to its USB connection.")?;
-        let mut pipe = self
-            .hardware
-            .open_dot(address)
-            .map_err(|error| error.to_string())?;
-        let hardware = Arc::clone(&self.hardware);
-        let result = usb::write_program(
-            pipe.as_mut(),
-            program.as_bytes(),
-            self.hardware.clock().as_mut(),
-            &mut || (hardware.random() >> 16) as u16,
-        );
+        let result = send(self.hardware.as_ref(), program.as_bytes());
         if matches!(result, Err(WriteError::Uncertain(_))) {
             self.uncertain.insert(target.to_owned(), program.to_owned());
         }
@@ -238,21 +255,18 @@ impl Leds {
         program: &str,
     ) -> Result<(), String> {
         match read_status_file(self.hardware.as_ref(), volume).read_only_model()? {
-            Model::Dot => self.write_dot(self.hardware.dot_of_volume(volume), target, program),
-            Model::Pro => {
-                let mut file = self
+            Model::Dot => {
+                let address = self
                     .hardware
-                    .open_control_file(volume)
-                    .map_err(|error| error.to_string())?;
-                let hardware = Arc::clone(&self.hardware);
-                read2me::write_program(
-                    file.as_mut(),
-                    program.as_bytes(),
-                    self.hardware.clock().as_mut(),
-                    &mut || hardware.random(),
-                )
-                .map_err(|error| error.to_string())
+                    .dot_of_volume(volume)
+                    .ok_or("Cannot match the Dot to its USB connection.")?;
+                self.send_once(target, program, |hardware, program| {
+                    send_to_dot(hardware, address, program)
+                })
             }
+            Model::Pro => self.send_once(target, program, |hardware, program| {
+                send_to_pro(hardware, volume, program)
+            }),
         }
     }
 
@@ -283,8 +297,10 @@ impl LedWriter for Leds {
                 .hardware
                 .lock(Path::new(target))
                 .map_err(|error| error.to_string())?;
-            self.write_dot(Some(address), target, &program)
-                .map_err(|error| format!("USB LED control failed for {target}: {error}"))?;
+            self.send_once(target, &program, |hardware, program| {
+                send_to_dot(hardware, address, program)
+            })
+            .map_err(|error| format!("USB LED control failed for {target}: {error}"))?;
         } else {
             self.write_volume(target, &program)?;
         }
