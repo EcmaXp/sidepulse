@@ -2,6 +2,7 @@ mod assertion;
 mod events;
 mod hardware;
 mod processes;
+mod programs;
 mod registry;
 mod sensors;
 mod smc;

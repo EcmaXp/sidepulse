@@ -1,8 +1,8 @@
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::programs::{self, Program};
 use super::registry;
 use crate::awake::{ChangeError, SleepSetting};
 
@@ -175,13 +175,11 @@ struct RealPrograms {
     started: Instant,
 }
 
-struct RealProgram(Child);
-
-impl Running for RealProgram {
+impl Running for Program {
     fn result(&mut self) -> Option<Result<(), String>> {
-        let status = match self.0.try_wait() {
-            Ok(status) => status?,
-            Err(error) => return Some(Err(error.to_string())),
+        let status = match self.status()? {
+            Ok(status) => status,
+            Err(error) => return Some(Err(error)),
         };
         Some(if status.success() {
             Ok(())
@@ -192,19 +190,8 @@ impl Running for RealProgram {
 }
 
 impl PowerPrograms for RealPrograms {
-    #[expect(clippy::disallowed_methods)]
     fn start(&mut self, request: Request) -> Result<Box<dyn Running>, String> {
-        let line = request.command_line();
-        Command::new(line[0])
-            .args(&line[1..])
-            .env_clear()
-            .current_dir("/")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map(|child| Box::new(RealProgram(child)) as Box<dyn Running>)
-            .map_err(|error| error.to_string())
+        programs::start(request.command_line()).map(|program| Box::new(program) as Box<dyn Running>)
     }
 
     fn is_helper_installed(&mut self) -> bool {
