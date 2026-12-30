@@ -1,6 +1,9 @@
+use std::thread;
+use std::time::{Duration, Instant};
+
 use serde_json::Value;
 
-use crate::awake::{AwakeAssertion, Marker, SleepSetting};
+use crate::awake::{AwakeAssertion, ChangeError, Marker, SleepSetting};
 use crate::outputs::{Device, LedWriter};
 use crate::runtime::{DeviceFinder, Journal, Mac, Sensors};
 
@@ -64,6 +67,7 @@ impl AwakeAssertion for PrintedAssertion {
 }
 
 struct PrintedSleep {
+    started: Instant,
     is_disabled: Option<bool>,
 }
 
@@ -76,7 +80,7 @@ impl SleepSetting for PrintedSleep {
         self.is_disabled
     }
 
-    fn set_disabled(&mut self, is_disabled: bool) -> Result<(), String> {
+    fn set_disabled(&mut self, is_disabled: bool) -> Result<(), ChangeError> {
         say(&format!("set disablesleep to {}", u8::from(is_disabled)));
         self.is_disabled = Some(is_disabled);
         Ok(())
@@ -89,6 +93,14 @@ impl SleepSetting for PrintedSleep {
     fn sleep_display(&mut self) -> Result<(), String> {
         say("put the display to sleep");
         Ok(())
+    }
+
+    fn elapsed(&mut self) -> Duration {
+        self.started.elapsed()
+    }
+
+    fn wait(&mut self, time: Duration) {
+        thread::sleep(time);
     }
 }
 
@@ -120,7 +132,10 @@ pub fn mac(mut sensors: Box<dyn Sensors>) -> Mac {
         finder: Box::new(NoDevices),
         journal: Box::new(PrintedJournal),
         assertion: Box::new(PrintedAssertion::default()),
-        sleep: Box::new(PrintedSleep { is_disabled }),
+        sleep: Box::new(PrintedSleep {
+            started: Instant::now(),
+            is_disabled,
+        }),
         marker: Box::new(RememberedMarker::default()),
     }
 }

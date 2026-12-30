@@ -3,6 +3,8 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use nix::unistd::fsync;
 use serde_json::{Map, Value};
@@ -11,10 +13,13 @@ use sha2::{Digest, Sha256};
 use crate::awake::Marker;
 use crate::devices::FileError;
 use crate::endpoint::resolved;
+use crate::log::say;
 use crate::outputs::SettingsStore;
 use crate::runtime::Journal;
 use crate::settings::{DeviceSetting, Settings};
 
+const LOCK_LIMIT: Duration = Duration::from_secs(2);
+const LOCK_INTERVAL: Duration = Duration::from_millis(20);
 const HISTORY_CAP_BYTES: u64 = 128 * 1024 * 1024;
 const HISTORY_KEEP_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -75,6 +80,9 @@ impl Marker for MarkerFile {
     }
 
     fn set(&mut self) -> Result<(), String> {
+        if self.is_set() {
+            return Ok(());
+        }
         self.write("disablesleep\n").map_err(|error| {
             let _ = self.file.set_len(0);
             error.to_string()
@@ -136,7 +144,7 @@ impl Journal for JournalFile {
     }
 
     fn log(&mut self, line: &str) {
-        eprintln!("sidepulse service: {line}");
+        say(line);
     }
 }
 
@@ -148,8 +156,20 @@ pub fn lock_device(locks: &Path, root: &Path) -> io::Result<File> {
         .create(true)
         .append(true)
         .open(locks.join(name))?;
-    file.lock()?;
-    Ok(file)
+    let deadline = Instant::now() + LOCK_LIMIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::Error(error)) => return Err(error),
+            Err(TryLockError::WouldBlock) if Instant::now() >= deadline => {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "another program uses the device",
+                ));
+            }
+            Err(TryLockError::WouldBlock) => thread::sleep(LOCK_INTERVAL),
+        }
+    }
 }
 
 pub fn write_synced(target: &Path, text: &str) -> Result<(), FileError> {
@@ -168,6 +188,23 @@ pub fn write_synced(target: &Path, text: &str) -> Result<(), FileError> {
         let _ = fsync(&folder);
     }
     Ok(())
+}
+
+fn merged_devices(known: &Value, devices: &[DeviceSetting]) -> Value {
+    let known = known.as_array().map(Vec::as_slice).unwrap_or_default();
+    let named = |id: &str| known.iter().find(|entry| entry["id"] == id);
+    devices
+        .iter()
+        .map(|device| {
+            let mut entry = named(&device.id).cloned().unwrap_or_default();
+            if let Value::Object(fields) = device.to_json() {
+                for (name, value) in fields {
+                    entry[name] = value;
+                }
+            }
+            entry
+        })
+        .collect()
 }
 
 pub struct SettingsFile {
@@ -230,8 +267,8 @@ impl SettingsStore for SettingsFile {
 
     fn save_devices(&self, devices: &[DeviceSetting]) -> Result<(), String> {
         let mut document = self.read().map_err(|error| error.to_string())?;
-        let devices = devices.iter().map(DeviceSetting::to_json).collect();
-        document.insert("devices".into(), devices);
+        let known = document.remove("devices").unwrap_or_default();
+        document.insert("devices".into(), merged_devices(&known, devices));
         self.save(&document).map_err(|error| error.to_string())
     }
 }

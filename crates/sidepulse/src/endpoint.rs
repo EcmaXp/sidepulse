@@ -1,11 +1,14 @@
 use std::os::unix::net::UnixStream;
 use std::path::{Component, Path, PathBuf};
-use std::{env, io};
+use std::time::Duration;
+use std::{env, io, thread};
 
 use nix::unistd::{User, getuid};
 use sha2::{Digest, Sha256};
 
 const MAX_PATH_BYTES: usize = 96;
+const ANSWER_TRIES: usize = 10;
+const ANSWER_INTERVAL: Duration = Duration::from_millis(200);
 
 pub fn fallback_dir() -> PathBuf {
     PathBuf::from(format!("/tmp/sidepulse-status-{}", getuid()))
@@ -37,14 +40,21 @@ pub fn resolved(path: &Path) -> PathBuf {
         .unwrap_or(absolute.clone())
 }
 
+fn account_state_home() -> Option<PathBuf> {
+    let user = User::from_uid(getuid()).ok().flatten()?;
+    Some(user.dir.join(".local/state"))
+}
+
+pub fn account_lock() -> io::Result<PathBuf> {
+    account_state_home()
+        .map(|home| home.join("sidepulse/agent-monitor/rust-service.lock"))
+        .ok_or_else(|| io::Error::other("this account has no home"))
+}
+
 fn live_state_homes() -> Vec<PathBuf> {
-    let account_home = User::from_uid(getuid())
-        .ok()
-        .flatten()
-        .map(|user| user.dir.join(".local/state"));
     let home = env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state"));
     let state_home = env::var_os("XDG_STATE_HOME").map(PathBuf::from);
-    [account_home, home, state_home]
+    [account_state_home(), home, state_home]
         .into_iter()
         .flatten()
         .collect()
@@ -75,9 +85,18 @@ pub fn answering_service() -> Option<PathBuf> {
 }
 
 pub fn first_answering(sockets: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
-    sockets
-        .into_iter()
-        .find(|socket| UnixStream::connect(socket).is_ok())
+    sockets.into_iter().find(|socket| may_answer(socket))
+}
+
+fn may_answer(socket: &Path) -> bool {
+    for _ in 0..ANSWER_TRIES {
+        match UnixStream::connect(socket).map_err(|error| error.kind()) {
+            Err(io::ErrorKind::NotFound) => return false,
+            Err(io::ErrorKind::ConnectionRefused) => thread::sleep(ANSWER_INTERVAL),
+            Ok(_) | Err(_) => return true,
+        }
+    }
+    false
 }
 
 pub fn check_observer_socket(path: &Path) -> io::Result<()> {

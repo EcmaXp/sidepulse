@@ -146,6 +146,12 @@ pub fn parse_ioreg_battery_plist(
     Ok(snapshot_from_properties(battery, full_charge_watts))
 }
 
+pub fn missing_battery_key(battery: &Dictionary) -> Option<&'static str> {
+    ["CurrentCapacity", "ExternalConnected"]
+        .into_iter()
+        .find(|key| !battery.contains_key(key))
+}
+
 pub fn snapshot_from_properties(
     battery: Option<&Dictionary>,
     full_charge_watts: f64,
@@ -366,6 +372,16 @@ mod tests {
         assert_eq!(snapshot.adapter_power(), 60.0);
         snapshot.adapter_voltage = 0.0;
         assert_eq!(snapshot.adapter_power(), 96.0);
+    }
+
+    #[test]
+    fn a_battery_without_its_level_or_its_charger_is_incomplete() {
+        let mut battery = Dictionary::new();
+        assert_eq!(missing_battery_key(&battery), Some("CurrentCapacity"));
+        battery.insert("CurrentCapacity".into(), Value::Integer(80.into()));
+        assert_eq!(missing_battery_key(&battery), Some("ExternalConnected"));
+        battery.insert("ExternalConnected".into(), Value::Boolean(true));
+        assert_eq!(missing_battery_key(&battery), None);
     }
 
     #[test]

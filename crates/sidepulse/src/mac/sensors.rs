@@ -9,7 +9,7 @@ use objc2_core_graphics::{
 use objc2_io_kit::IOPMCopyAssertionsStatus;
 use sidepulse_core::MacSleepSnapshot;
 use sidepulse_device::battery_diagnostics::{
-    BatterySnapshot, baseline_from_product, snapshot_from_properties,
+    BatterySnapshot, baseline_from_product, missing_battery_key, snapshot_from_properties,
 };
 
 use super::registry;
@@ -44,6 +44,9 @@ impl Sensors for MacSensors {
             Some(battery) => Some(registry::properties(&battery)?),
             None => None,
         };
+        if let Some(key) = properties.as_ref().and_then(missing_battery_key) {
+            return Err(format!("AppleSmartBattery lacks {key}"));
+        }
         Ok(snapshot_from_properties(properties.as_ref(), watts))
     }
 

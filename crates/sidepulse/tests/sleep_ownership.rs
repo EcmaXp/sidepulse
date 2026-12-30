@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use sidepulse::awake::{ClosedLidAwake, Marker, Owner, SleepSetting};
+use sidepulse::awake::{ChangeError, ClosedLidAwake, Marker, Owner, SleepSetting};
 use sidepulse_core::AwakePolicy;
 use sidepulse_core::AwakePolicy::{Agents, Always, Never};
 
@@ -16,6 +16,9 @@ struct Computer {
     is_change_running: bool,
     is_unreadable: bool,
     calls: Vec<bool>,
+    now: Duration,
+    works_from: Duration,
+    change_ends: Option<Duration>,
 }
 
 #[derive(Clone)]
@@ -84,23 +87,32 @@ impl SleepSetting for Shared {
         (!computer.is_unreadable).then_some(computer.is_sleep_disabled)
     }
 
-    fn set_disabled(&mut self, is_disabled: bool) -> Result<(), String> {
+    fn set_disabled(&mut self, is_disabled: bool) -> Result<(), ChangeError> {
         let mut computer = self.0.lock().unwrap();
         assert!(computer.is_marked, "the marker comes before the change");
         computer.calls.push(is_disabled);
         if computer.is_slow {
             computer.is_change_running = true;
-            return Err("timed out".into());
+            return Err(ChangeError::Uncertain("timed out".into()));
         }
-        if computer.is_failing {
-            return Err("no helper".into());
+        if computer.is_failing || computer.now < computer.works_from {
+            return Err(ChangeError::Refused("no helper".into()));
         }
         computer.is_sleep_disabled = is_disabled;
         Ok(())
     }
 
     fn is_change_running(&mut self) -> bool {
-        self.0.lock().unwrap().is_change_running
+        let computer = self.0.lock().unwrap();
+        computer.is_change_running || computer.change_ends.is_some_and(|end| computer.now < end)
+    }
+
+    fn elapsed(&mut self) -> Duration {
+        self.0.lock().unwrap().now
+    }
+
+    fn wait(&mut self, time: Duration) {
+        self.0.lock().unwrap().now += time;
     }
 
     fn sleep_display(&mut self) -> Result<(), String> {
@@ -138,9 +150,9 @@ fn an_idle_service_never_touches_the_setting() {
     let mut lid = computer.controller();
     lid.at(0, Agents, false);
     lid.at(0, Never, true);
-    lid.set_allowed(false);
-    lid.set_allowed(true);
-    lid.release();
+    lid.set_allowed(false, Duration::ZERO);
+    lid.set_allowed(true, Duration::ZERO);
+    lid.close().unwrap();
     assert!(computer.calls().is_empty());
 }
 
@@ -153,7 +165,7 @@ fn a_setting_that_someone_else_made_is_used_and_never_taken_back() {
     assert!(lid.is_sleep_disabled());
     assert_ne!(lid.owner(), Owner::Us);
     lid.at(0, Agents, false);
-    lid.release();
+    lid.close().unwrap();
     assert!(computer.calls().is_empty());
     assert!(computer.is_sleep_disabled());
 }
@@ -190,32 +202,44 @@ fn a_service_after_a_crash_takes_over_the_setting_that_it_had_made() {
 }
 
 #[test]
-fn a_failed_release_is_remembered_and_tried_again() {
+fn a_failed_release_is_remembered_and_tried_again_after_a_pause() {
     let computer = Shared::new();
     let mut lid = computer.controller();
     lid.at(0, Always, true);
     computer.set(|computer| computer.is_failing = true);
-    lid.at(0, Agents, false);
+    lid.at(1, Agents, false);
     assert_eq!(lid.owner(), Owner::Us);
     assert_eq!(lid.last_error.as_deref(), Some("disablesleep: no helper"));
     computer.set(|computer| computer.is_failing = false);
-    lid.at(0, Agents, false);
+    lid.at(5, Agents, false);
+    assert_eq!(computer.calls(), [true, false]);
+    lid.at(6, Agents, false);
     assert_ne!(lid.owner(), Owner::Us);
     assert_eq!(computer.calls(), [true, false, false]);
 }
 
 #[test]
-fn a_helper_that_fails_is_asked_once_for_each_period_of_work() {
+fn a_helper_that_fails_is_asked_again_after_a_pause() {
     let computer = Shared::new();
     computer.set(|computer| computer.is_failing = true);
     let mut lid = computer.controller();
-    for _ in 0..5 {
-        lid.at(0, Agents, true);
+    for second in 0..=29 {
+        lid.at(second, Agents, true);
     }
     assert_eq!(computer.calls(), [true]);
-    lid.at(0, Agents, false);
-    lid.at(0, Agents, true);
+    lid.at(30, Agents, true);
     assert_eq!(computer.calls(), [true, true]);
+    computer.set(|computer| computer.is_failing = false);
+    lid.at(60, Agents, true);
+    assert_eq!(lid.owner(), Owner::Us);
+
+    let mut lid = computer.controller();
+    lid.at(61, Agents, false);
+    computer.set(|computer| computer.is_failing = true);
+    lid.at(62, Agents, true);
+    lid.at(63, Agents, false);
+    lid.at(64, Agents, true);
+    assert_eq!(computer.calls(), [true, true, true, false, true, true]);
 }
 
 #[test]
@@ -317,12 +341,105 @@ fn a_change_that_ends_after_its_time_limit_still_belongs_to_us() {
     computer.set(|computer| {
         computer.is_slow = false;
         computer.is_change_running = false;
-        computer.is_sleep_disabled = true;
     });
-    lid.at(3, Agents, false);
+    lid.at(3, Agents, true);
+    assert_eq!(lid.owner(), Owner::Us);
+    lid.at(4, Agents, false);
+    assert_eq!(computer.calls(), [true, true, false]);
+    assert!(!computer.is_marked());
+}
+
+#[test]
+fn an_effect_that_comes_after_the_end_of_the_program_is_not_foreign() {
+    let computer = Shared::new();
+    computer.set(|computer| computer.is_slow = true);
+    let mut lid = computer.controller();
+    lid.at(0, Agents, true);
+    computer.set(|computer| computer.is_change_running = false);
+    for second in 1..5 {
+        lid.at(second, Agents, true);
+        assert_eq!(lid.owner(), Owner::Unsettled);
+        assert!(computer.is_marked());
+    }
+    computer.another_program_sets(true);
+    lid.at(5, Agents, true);
+    assert_eq!(lid.owner(), Owner::Us);
+    assert_eq!(computer.calls(), [true]);
+}
+
+#[test]
+fn work_that_ends_before_a_late_effect_allows_sleep_explicitly() {
+    let computer = Shared::new();
+    computer.set(|computer| computer.is_slow = true);
+    let mut lid = computer.controller();
+    lid.at(0, Agents, true);
+    computer.set(|computer| {
+        computer.is_slow = false;
+        computer.is_change_running = false;
+    });
+    lid.at(1, Agents, false);
     assert_eq!(computer.calls(), [true, false]);
+    assert_eq!(lid.owner(), Owner::Nobody);
+    assert!(!computer.is_marked());
+}
+
+#[test]
+fn the_end_of_the_service_tries_the_release_until_it_works() {
+    let computer = Shared::new();
+    let mut lid = computer.controller();
+    lid.at(0, Agents, true);
+    computer.set(|computer| computer.works_from = Duration::from_secs(1));
+    assert_eq!(lid.close(), Ok(()));
     assert!(!computer.is_sleep_disabled());
     assert!(!computer.is_marked());
+    assert_eq!(computer.calls(), [true, false, false, false, false, false]);
+}
+
+#[test]
+fn a_release_that_never_works_ends_with_an_error_and_keeps_the_marker() {
+    let computer = Shared::new();
+    let mut lid = computer.controller();
+    lid.at(0, Agents, true);
+    computer.set(|computer| computer.is_failing = true);
+    assert_eq!(lid.close(), Err("disablesleep: no helper".into()));
+    assert_eq!(computer.0.lock().unwrap().now, Duration::from_secs(6));
+    assert!(computer.is_marked());
+}
+
+#[test]
+fn the_end_of_the_service_waits_for_a_change_that_still_runs() {
+    let computer = Shared::new();
+    computer.set(|computer| computer.is_slow = true);
+    let mut lid = computer.controller();
+    lid.at(0, Agents, true);
+    computer.set(|computer| {
+        computer.is_slow = false;
+        computer.is_change_running = false;
+        computer.is_sleep_disabled = true;
+        computer.change_ends = Some(Duration::from_secs(2));
+    });
+    assert_eq!(lid.close(), Ok(()));
+    assert_eq!(computer.0.lock().unwrap().now, Duration::from_secs(2));
+    assert_eq!(computer.calls(), [true, false]);
+    assert!(!computer.is_sleep_disabled());
+}
+
+#[test]
+fn a_reset_that_cannot_be_undone_at_once_is_undone_later() {
+    let computer = Shared::new();
+    let mut lid = computer.controller();
+    lid.at(0, Agents, true);
+    computer.set(|computer| {
+        computer.is_sleep_disabled = false;
+        computer.is_failing = true;
+    });
+    lid.at(1, Agents, true);
+    computer.set(|computer| computer.is_failing = false);
+    lid.at(30, Agents, true);
+    assert!(!computer.is_sleep_disabled());
+    lid.at(31, Agents, true);
+    assert!(computer.is_sleep_disabled());
+    assert_eq!(lid.owner(), Owner::Us);
 }
 
 #[test]
@@ -357,7 +474,7 @@ fn a_value_that_someone_else_already_took_back_is_not_set_again_at_the_end() {
     let mut lid = computer.controller();
     lid.at(0, Agents, true);
     computer.another_program_sets(false);
-    lid.release();
+    lid.close().unwrap();
     assert_eq!(computer.calls(), [true]);
     assert!(!computer.is_marked());
 }

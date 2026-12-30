@@ -1,6 +1,7 @@
 use std::fs::{self, File};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use sidepulse::awake::Marker;
@@ -152,8 +153,7 @@ fn saved_devices_leave_every_other_key_and_the_link_alone() {
     let home = tempdir().unwrap();
     let real = home.path().join("dotfiles/settings.json");
     fs::create_dir_all(real.parent().unwrap()).unwrap();
-    let device =
-        json!({"id": "a", "name": "A", "path": "/x", "led_display": "agent", "brightness": 16});
+    let device = json!({"id": "a", "name": "A", "path": "/x", "led_display": "agent", "brightness": 16, "note": "mine"});
     let document = json!({"zeta": {"kept": [1, "\u{d55c}"]}, "devices": [device]});
     fs::write(&real, document.to_string()).unwrap();
     fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
@@ -174,4 +174,31 @@ fn saved_devices_leave_every_other_key_and_the_link_alone() {
     assert_eq!(saved["zeta"], document["zeta"]);
     assert_eq!(saved["devices"][0]["id"], "b");
     assert_eq!(fs::read_dir(real.parent().unwrap()).unwrap().count(), 1);
+}
+
+#[test]
+fn a_device_that_stays_keeps_its_unknown_keys() {
+    let home = tempdir().unwrap();
+    let path = home.path().join("settings.json");
+    let device = json!({"id": "a", "name": "A", "path": "/x", "led_display": "agent", "brightness": 16, "note": "mine"});
+    fs::write(&path, json!({"devices": [device]}).to_string()).unwrap();
+    let store = SettingsFile::new(path.clone());
+    let mut devices = store.load().devices.clone();
+    devices[0].brightness = 32;
+    store.save_devices(&devices).unwrap();
+    let saved: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(saved["devices"][0]["note"], "mine");
+    assert_eq!(saved["devices"][0]["brightness"], 32);
+}
+
+#[test]
+fn a_device_that_another_program_uses_is_given_up_after_a_while() {
+    let home = tempdir().unwrap();
+    let root = Path::new("/dev/sidepulse-usb/Dot-020-007");
+    let first = lock_device(home.path(), root).unwrap();
+    let started = Instant::now();
+    assert!(lock_device(home.path(), root).is_err());
+    assert!(started.elapsed() >= Duration::from_secs(2));
+    drop(first);
+    assert!(lock_device(home.path(), root).is_ok());
 }

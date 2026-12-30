@@ -1,7 +1,8 @@
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::path::PathBuf;
+use std::process;
 
 use crate::endpoint::socket_in;
 
@@ -35,10 +36,6 @@ impl UserFiles {
         socket_in(&self.state)
     }
 
-    pub fn service_lock(&self) -> PathBuf {
-        self.state.join("rust-service.lock")
-    }
-
     pub fn sleep_marker(&self) -> PathBuf {
         self.state.join("rust-disablesleep")
     }
@@ -59,19 +56,28 @@ impl UserFiles {
         let path = self.config.join("publisher-id");
         if !path.exists() {
             fs::create_dir_all(&self.config)?;
-            let created = OpenOptions::new().write(true).create_new(true).open(&path);
-            match created {
-                Ok(mut file) => file.write_all(new_id()?.as_bytes())?,
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error),
+            let draft = self.config.join(format!(".publisher-id.{}", process::id()));
+            fs::write(&draft, new_id()?)?;
+            let linked = fs::hard_link(&draft, &path);
+            fs::remove_file(&draft)?;
+            if let Err(error) = linked
+                && error.kind() != io::ErrorKind::AlreadyExists
+            {
+                return Err(error);
             }
         }
         let id = fs::read_to_string(&path)?.trim().to_owned();
-        if id.is_empty() {
-            return Err(io::Error::other(format!("{} is empty", path.display())));
+        if !is_id(&id) {
+            return Err(io::Error::other(format!("{} holds no ID", path.display())));
         }
         Ok(id)
     }
+}
+
+fn is_id(text: &str) -> bool {
+    let digits = text.bytes().filter(u8::is_ascii_hexdigit).count();
+    let dashes = text.bytes().filter(|byte| *byte == b'-').count();
+    digits == 32 && dashes + digits == text.len()
 }
 
 fn new_id() -> io::Result<String> {

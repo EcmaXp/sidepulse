@@ -91,6 +91,8 @@ pub struct Runtime {
     keep_awake: KeepAwake,
     closed_lid: ClosedLidAwake,
     grace: AwakeActivity,
+    needs_start_grace: bool,
+    is_closed: bool,
     is_agent_awake: bool,
     is_battery_low: bool,
     is_plugged: Option<bool>,
@@ -182,14 +184,18 @@ fn migrated(settings: &Settings, found: &[Device]) -> Option<Vec<DeviceSetting>>
 
 impl Runtime {
     pub fn new(outputs: Arc<Outputs>, mac: Mac) -> Self {
+        let mut closed_lid = ClosedLidAwake::new(mac.sleep, mac.marker);
+        let needs_start_grace = closed_lid.is_value_on();
         Self {
             outputs,
             sensors: mac.sensors,
             finder: mac.finder,
             journal: mac.journal,
             keep_awake: KeepAwake::new(mac.assertion),
-            closed_lid: ClosedLidAwake::new(mac.sleep, mac.marker),
+            closed_lid,
             grace: AwakeActivity::default(),
+            needs_start_grace,
+            is_closed: false,
             is_agent_awake: false,
             is_battery_low: false,
             is_plugged: None,
@@ -213,10 +219,10 @@ impl Runtime {
         let activity = Activity::of(snapshot);
         let settings = self.outputs.settings();
         self.read_battery(&settings, now);
-        self.find_devices(&settings, now);
         self.keep_awake
             .set_enabled(self.outputs.is_keep_awake_enabled());
         self.sync_awake(&settings, activity, now);
+        self.find_devices(&self.outputs.settings(), now);
         self.read_lid(&settings, activity, now);
         self.read_sleep(now);
         self.record_history(&settings, activity, now);
@@ -287,6 +293,9 @@ impl Runtime {
 
     fn sync_awake(&mut self, settings: &Settings, activity: Activity, now: Now) {
         let now_ms = u64::try_from(now.monotonic.as_millis()).unwrap_or(u64::MAX);
+        if std::mem::take(&mut self.needs_start_grace) {
+            self.grace = AwakeActivity::in_grace(now_ms);
+        }
         self.is_agent_awake = self.grace.requested(activity.awake_mode, now_ms);
         let power = self.battery.as_ref().map(|battery| BatteryPower {
             percent: f64::from(battery.percent),
@@ -329,7 +338,7 @@ impl Runtime {
             .is_some_and(|battery| battery.is_plugged);
         let is_clamshell = has_external_display == Some(true) && is_plugged;
         let is_allowed = self.closed_lid.is_helper_installed() && !is_clamshell;
-        self.closed_lid.set_allowed(is_allowed);
+        self.closed_lid.set_allowed(is_allowed, now.monotonic);
         let policy = if self.is_battery_low || is_clamshell {
             AwakePolicy::Never
         } else {
@@ -483,7 +492,14 @@ impl Runtime {
     }
 
     pub fn close(&mut self) {
-        self.closed_lid.release();
+        if std::mem::replace(&mut self.is_closed, true) {
+            return;
+        }
+        if let Err(error) = self.closed_lid.close() {
+            self.journal.log(&format!(
+                "disablesleep stays on until the next start: {error}"
+            ));
+        }
         self.keep_awake.release();
     }
 }

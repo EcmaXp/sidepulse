@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use sidepulse::awake::SleepSetting;
+use sidepulse::awake::{ChangeError, SleepSetting};
 use sidepulse::mac::switch::{PowerPrograms, Request, Running, SleepSwitch};
 
 #[derive(Default)]
@@ -102,10 +102,13 @@ fn a_change_without_an_effect_is_an_error_after_the_time_limit() {
         ends_at: ms(100),
         ..Computer::default()
     });
-    assert!(switch.set_disabled(false).is_err());
+    assert!(matches!(
+        switch.set_disabled(false),
+        Err(ChangeError::Uncertain(_))
+    ));
     assert!(!switch.is_change_running());
     let computer = computer.0.lock().unwrap();
-    assert_eq!(computer.now, Duration::from_secs(4));
+    assert_eq!(computer.now, Duration::from_secs(3));
     assert_eq!(computer.started, [Request::AllowSleep]);
 }
 
@@ -129,7 +132,7 @@ fn a_program_that_fails_gives_its_reason() {
     });
     assert_eq!(
         switch.set_disabled(true),
-        Err("a password is required".into())
+        Err(ChangeError::Refused("a password is required".into()))
     );
     assert!(!switch.is_change_running());
 }
@@ -140,22 +143,29 @@ fn a_program_that_hangs_is_left_alone_and_no_second_one_is_started() {
         value: Some(false),
         ..Computer::default()
     });
-    assert!(switch.set_disabled(true).is_err());
-    assert_eq!(computer.0.lock().unwrap().now, Duration::from_secs(4));
+    assert!(matches!(
+        switch.set_disabled(true),
+        Err(ChangeError::Uncertain(_))
+    ));
+    assert_eq!(computer.0.lock().unwrap().now, Duration::from_secs(3));
     assert!(switch.is_change_running());
     assert!(switch.set_disabled(false).is_err());
     assert_eq!(computer.0.lock().unwrap().started, [Request::DisableSleep]);
 
-    computer.0.lock().unwrap().ends_at = ms(4000);
+    computer.0.lock().unwrap().ends_at = ms(3000);
     assert!(!switch.is_change_running());
-    computer.0.lock().unwrap().applies_at = ms(4000);
+    computer.0.lock().unwrap().applies_at = ms(3000);
     assert_eq!(switch.set_disabled(true), Ok(()));
 }
 
 #[test]
-fn a_display_that_does_not_sleep_is_an_error() {
+fn a_display_request_that_hangs_is_not_repeated() {
     let (computer, mut switch) = switch(Computer::default());
     assert!(switch.sleep_display().is_err());
+    assert!(switch.sleep_display().is_err());
     assert!(!switch.is_change_running());
+    assert_eq!(computer.0.lock().unwrap().now, Duration::from_secs(3));
     assert_eq!(computer.0.lock().unwrap().started, [Request::SleepDisplay]);
+    computer.0.lock().unwrap().ends_at = ms(0);
+    assert_eq!(switch.sleep_display(), Ok(()));
 }

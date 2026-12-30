@@ -1,4 +1,5 @@
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -10,12 +11,13 @@ use sidepulse_core::{ProgramState, StatusError, StatusResult};
 
 use crate::clock;
 use crate::codex_log;
-use crate::endpoint::{answering_service, check_observer_socket};
+use crate::endpoint::{account_lock, answering_service, check_observer_socket};
 use crate::files::{JournalFile, MarkerFile, SettingsFile, lock_exclusively};
+use crate::log::say;
 use crate::mac::{self, RealMac};
 use crate::outputs::{LedWriter, Outputs, SettingsStore};
 use crate::rehearsal::{self, SilentLeds};
-use crate::runtime::Runtime;
+use crate::runtime::{Mac, Runtime};
 use crate::server::{ProgramServer, refusal};
 use crate::settings::{DeviceSetting, Settings};
 use crate::user_files::UserFiles;
@@ -115,7 +117,7 @@ impl Service {
                 .state()
                 .resolve_approval(&approval, is_approved, clock::moment());
             if let Err(error) = resolved {
-                eprintln!("sidepulse service: approval was not resolved: {error}");
+                say(&format!("approval was not resolved: {error}"));
             }
         }
     }
@@ -124,7 +126,10 @@ impl Service {
         self.check_waits(codex_home);
         let timeout = self.outputs.settings().session_timeout_seconds;
         let snapshot = self.state().snapshot(Utc::now(), timeout);
-        runtime.tick(&snapshot, clock::now());
+        let ticked = catch_unwind(AssertUnwindSafe(|| runtime.tick(&snapshot, clock::now())));
+        if ticked.is_err() {
+            say("runtime update failed");
+        }
         let mut view = self
             .runtime_view
             .lock()
@@ -240,47 +245,64 @@ fn restarted(
     match ProgramServer::start(socket, Arc::clone(service)) {
         Ok(started) => *server = Some(started),
         Err(error) if error.kind() == io::ErrorKind::AddrInUse => return Err(error),
-        Err(error) => eprintln!("sidepulse service: status socket recovery failed: {error}"),
+        Err(error) => say(&format!("status socket recovery failed: {error}")),
     }
     Ok(())
+}
+
+pub fn own_socket_and_act(
+    socket: &Path,
+    publisher: &str,
+    outputs: Arc<Outputs>,
+    codex_home: &Path,
+    make_mac: impl FnOnce() -> io::Result<Mac>,
+) -> io::Result<()> {
+    let (service, signals) = Service::new(publisher, Arc::clone(&outputs));
+    stop_at_a_signal(&service)?;
+    let mut server = Some(ProgramServer::start(socket, Arc::clone(&service))?);
+    let mut runtime = Runtime::new(outputs, make_mac()?);
+    let ended = service.act(&mut runtime, &signals, codex_home, || {
+        restarted(&mut server, socket, &service)
+    });
+    drop(runtime);
+    drop(server);
+    ended
 }
 
 #[cfg(target_os = "macos")]
 pub fn rehearse(options: &Observation) -> io::Result<()> {
     check_observer_socket(&options.socket)?;
     let outputs = options.outputs(Box::new(SilentLeds));
-    let (service, signals) = Service::new(&options.publisher, Arc::clone(&outputs));
-    stop_at_a_signal(&service)?;
-    let mut server = Some(ProgramServer::start(&options.socket, Arc::clone(&service))?);
     println!("nothing is changed, and no device is searched: --act does both");
-    let mut runtime = Runtime::new(outputs, rehearsal::mac(mac::sensors()));
-    service.act(&mut runtime, &signals, &options.codex_home, || {
-        restarted(&mut server, &options.socket, &service)
-    })
+    own_socket_and_act(
+        &options.socket,
+        &options.publisher,
+        outputs,
+        &options.codex_home,
+        || Ok(rehearsal::mac(mac::sensors())),
+    )
 }
 
 #[cfg(target_os = "macos")]
 pub fn act(files: &UserFiles, codex_home: &Path) -> io::Result<()> {
+    let _lock = lock_exclusively(&account_lock()?)?;
     if let Some(socket) = answering_service() {
         return Err(io::Error::other(format!(
             "another service answers on {}",
             socket.display()
         )));
     }
-    let _lock = lock_exclusively(&files.service_lock())?;
-    let marker = MarkerFile::open(&files.sleep_marker())?;
     let real = RealMac::new(&files.device_locks());
     let store = Arc::new(SettingsFile::new(files.settings()));
     let outputs = Arc::new(Outputs::new(real.leds(), store));
-    let (service, signals) = Service::new(&files.publisher()?, Arc::clone(&outputs));
-    stop_at_a_signal(&service)?;
-    let socket = files.socket();
-    let mut server = Some(ProgramServer::start(&socket, Arc::clone(&service))?);
-    let history = JournalFile::new(files.history());
-    let mut runtime = Runtime::new(outputs, real.start(marker, history));
-    let ended = service.act(&mut runtime, &signals, codex_home, || {
-        restarted(&mut server, &socket, &service)
-    });
-    drop(runtime);
-    ended
+    own_socket_and_act(
+        &files.socket(),
+        &files.publisher()?,
+        outputs,
+        codex_home,
+        || {
+            let marker = MarkerFile::open(&files.sleep_marker())?;
+            Ok(real.start(marker, JournalFile::new(files.history())))
+        },
+    )
 }

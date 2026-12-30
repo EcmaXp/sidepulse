@@ -1,14 +1,13 @@
-use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use super::registry;
-use crate::awake::SleepSetting;
+use crate::awake::{ChangeError, SleepSetting};
 
 const HELPER_RULE: &str = "/etc/sudoers.d/sidepulse-disablesleep";
-const CHANGE_LIMIT: Duration = Duration::from_secs(4);
+const CHANGE_LIMIT: Duration = Duration::from_secs(3);
 const CHECK_INTERVAL: Duration = Duration::from_millis(20);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +56,7 @@ pub trait PowerPrograms: Send {
 pub struct SleepSwitch {
     programs: Box<dyn PowerPrograms>,
     unfinished: Option<Box<dyn Running>>,
+    display_request: Option<Box<dyn Running>>,
 }
 
 impl SleepSwitch {
@@ -64,6 +64,7 @@ impl SleepSwitch {
         Self {
             programs,
             unfinished: None,
+            display_request: None,
         }
     }
 
@@ -89,18 +90,30 @@ impl SleepSwitch {
         }
     }
 
-    fn wait_for_value(&mut self, wanted: bool, deadline: Duration) -> Result<(), String> {
+    fn wait_for_value(&mut self, wanted: bool, deadline: Duration) -> Result<(), ChangeError> {
         loop {
             match self.programs.is_sleep_disabled() {
                 Some(value) if value != wanted => {}
                 Some(_) | None => return Ok(()),
             }
             if self.programs.elapsed() >= deadline {
-                return Err("pmset ended without an effect".into());
+                return Err(ChangeError::Uncertain(
+                    "pmset ended without an effect".into(),
+                ));
             }
             self.programs.wait(CHECK_INTERVAL);
         }
     }
+}
+
+fn is_running(program: &mut Option<Box<dyn Running>>) -> bool {
+    let is_running = program
+        .as_mut()
+        .is_some_and(|program| program.result().is_none());
+    if !is_running {
+        *program = None;
+    }
+    is_running
 }
 
 impl SleepSetting for SleepSwitch {
@@ -112,9 +125,9 @@ impl SleepSetting for SleepSwitch {
         self.programs.is_sleep_disabled()
     }
 
-    fn set_disabled(&mut self, is_disabled: bool) -> Result<(), String> {
+    fn set_disabled(&mut self, is_disabled: bool) -> Result<(), ChangeError> {
         if self.is_change_running() {
-            return Err("an earlier pmset still runs".into());
+            return Err(ChangeError::Uncertain("an earlier pmset still runs".into()));
         }
         let request = if is_disabled {
             Request::DisableSleep
@@ -122,35 +135,39 @@ impl SleepSetting for SleepSwitch {
             Request::AllowSleep
         };
         let deadline = self.programs.elapsed() + CHANGE_LIMIT;
-        let mut running = self.programs.start(request)?;
+        let mut running = self.programs.start(request).map_err(ChangeError::Refused)?;
         match self.finish(running.as_mut(), deadline) {
-            Some(result) => {
-                result?;
-                self.wait_for_value(is_disabled, deadline)
-            }
+            Some(Ok(())) => self.wait_for_value(is_disabled, deadline),
+            Some(Err(error)) => Err(ChangeError::Refused(error)),
             None => {
                 self.unfinished = Some(running);
-                Err("pmset did not end in time".into())
+                Err(ChangeError::Uncertain("pmset did not end in time".into()))
             }
         }
     }
 
     fn is_change_running(&mut self) -> bool {
-        let is_running = self
-            .unfinished
-            .as_mut()
-            .is_some_and(|running| running.result().is_none());
-        if !is_running {
-            self.unfinished = None;
-        }
-        is_running
+        is_running(&mut self.unfinished)
     }
 
     fn sleep_display(&mut self) -> Result<(), String> {
+        if is_running(&mut self.display_request) {
+            return Err("an earlier request still runs".into());
+        }
         let deadline = self.programs.elapsed() + CHANGE_LIMIT;
         let mut running = self.programs.start(Request::SleepDisplay)?;
-        self.finish(running.as_mut(), deadline)
-            .unwrap_or_else(|| Err("pmset did not end in time".into()))
+        self.finish(running.as_mut(), deadline).unwrap_or_else(|| {
+            self.display_request = Some(running);
+            Err("pmset did not end in time".into())
+        })
+    }
+
+    fn elapsed(&mut self) -> Duration {
+        self.programs.elapsed()
+    }
+
+    fn wait(&mut self, time: Duration) {
+        self.programs.wait(time);
     }
 }
 
@@ -166,15 +183,11 @@ impl Running for RealProgram {
             Ok(status) => status?,
             Err(error) => return Some(Err(error.to_string())),
         };
-        if status.success() {
-            return Some(Ok(()));
-        }
-        let mut detail = String::new();
-        if let Some(errors) = self.0.stderr.take() {
-            let _ = errors.take(1000).read_to_string(&mut detail);
-        }
-        let detail = detail.lines().next().unwrap_or_default();
-        Some(Err(format!("pmset ended with {status} {detail}")))
+        Some(if status.success() {
+            Ok(())
+        } else {
+            Err(format!("pmset ended with {status}"))
+        })
     }
 }
 
@@ -188,7 +201,7 @@ impl PowerPrograms for RealPrograms {
             .current_dir("/")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::null())
             .spawn()
             .map(|child| Box::new(RealProgram(child)) as Box<dyn Running>)
             .map_err(|error| error.to_string())

@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use crate::devices::{Finder, Hardware, Leds};
 use crate::files::{JournalFile, MarkerFile};
+use crate::log::say;
 use crate::outputs::LedWriter;
 use crate::runtime::{Mac, Sensors};
 
@@ -34,7 +35,7 @@ impl RealMac {
         let take_change: Box<dyn FnMut() -> bool + Send> = match events::watch() {
             Ok(()) => Box::new(events::take_change),
             Err(error) => {
-                eprintln!("sidepulse service: device notifications unavailable: {error}");
+                say(&format!("device notifications unavailable: {error}"));
                 Box::new(|| true)
             }
         };

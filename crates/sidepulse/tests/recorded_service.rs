@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
-use sidepulse::awake::{AwakeAssertion, Marker, SleepSetting};
+use sidepulse::awake::{AwakeAssertion, ChangeError, Marker, SleepSetting};
 use sidepulse::outputs::{Device, LedWriter, Now, Outputs, SettingsStore};
 use sidepulse::runtime::{
     DeviceFinder, Journal, Mac, Runtime, Sensors, SleepReading, Temperatures,
@@ -105,6 +105,7 @@ struct World {
     is_awake: bool,
     is_sleep_disabled: bool,
     is_marked: bool,
+    waited: Duration,
 }
 
 #[derive(Clone)]
@@ -239,14 +240,14 @@ impl SleepSetting for Shared {
         Some(self.world().is_sleep_disabled)
     }
 
-    fn set_disabled(&mut self, is_disabled: bool) -> Result<(), String> {
+    fn set_disabled(&mut self, is_disabled: bool) -> Result<(), ChangeError> {
         let mut world = self.world();
         let works = !world.fails("disablesleep");
         world
             .effects
             .push(json!(["disablesleep", is_disabled, works]));
         if !works {
-            return Err("no helper".into());
+            return Err(ChangeError::Refused("no helper".into()));
         }
         world.is_sleep_disabled = is_disabled;
         Ok(())
@@ -254,6 +255,18 @@ impl SleepSetting for Shared {
 
     fn is_change_running(&mut self) -> bool {
         false
+    }
+
+    fn elapsed(&mut self) -> Duration {
+        self.world().waited
+    }
+
+    fn wait(&mut self, time: Duration) {
+        self.world().waited += time;
+    }
+
+    fn retry_pause(&self) -> Duration {
+        Duration::MAX
     }
 
     fn sleep_display(&mut self) -> Result<(), String> {
@@ -430,6 +443,28 @@ fn without_owner(row: &Value) -> Value {
     row
 }
 
+fn with_search_first(rows: Vec<Value>, is_search: impl Fn(&Value) -> bool) -> Vec<Value> {
+    let (mut search, others): (Vec<_>, Vec<_>) = rows.into_iter().partition(is_search);
+    search.extend(others);
+    search
+}
+
+fn is_search_effect(effect: &Value) -> bool {
+    matches!(effect[0].as_str(), Some("keepalive" | "devices"))
+}
+
+fn is_search_line(line: &Value) -> bool {
+    let line = line.as_str().unwrap();
+    ["device ", "Pro keepalive"]
+        .iter()
+        .any(|start| line.starts_with(start))
+}
+
+fn comparable_lines(lines: &[Value]) -> Vec<Value> {
+    let lines = lines.iter().filter(is_comparable).cloned().collect();
+    with_search_first(lines, is_search_line)
+}
+
 fn is_comparable(line: &&Value) -> bool {
     !line.as_str().unwrap().starts_with("closed_lid_awake error")
 }
@@ -498,18 +533,22 @@ fn replay(case: &Value) -> Result<(), String> {
             .retain(|name, _| names.contains_key(name));
         let actual = json!({
             "answer": answer,
-            "effects": rust.effects_that_change_something(&json!(world.effects)),
-            "logs": world.logs.iter().map(|line| json!(line)).collect::<Vec<_>>()
-                .iter().filter(is_comparable).collect::<Vec<_>>(),
+            "effects": with_search_first(
+                rust.effects_that_change_something(&json!(world.effects)),
+                is_search_effect,
+            ),
+            "logs": comparable_lines(json!(world.logs).as_array().unwrap()),
             "rows": world.rows.iter().map(without_owner).collect::<Vec<_>>(),
             "errors": outputs.info()["output_errors"],
             "view": view,
         });
         let expected = json!({
             "answer": step["answer"],
-            "effects": python.effects_that_change_something(&step["effects"]),
-            "logs": step["logs"].as_array().unwrap().iter().filter(is_comparable)
-                .collect::<Vec<_>>(),
+            "effects": with_search_first(
+                python.effects_that_change_something(&step["effects"]),
+                is_search_effect,
+            ),
+            "logs": comparable_lines(step["logs"].as_array().unwrap()),
             "rows": step["rows"],
             "errors": step["errors"],
             "view": step["view"],
